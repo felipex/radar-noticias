@@ -5,8 +5,9 @@
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
 
-  // Coleta a cada 10 minutos.
-  "triggers": { "crons": ["*/10 * * * *"] },
+  // Sem coleta automática: as novidades são buscadas pelo botão "Atualizar".
+  // Para voltar a coletar sozinho, ponha um cron aqui, por exemplo ["*/10 * * * *"].
+  "triggers": { "crons": [] },
 
   "d1_databases": [
     {

@@ -2,7 +2,7 @@
 
 Agregador pessoal de notícias que roda no Cloudflare (plano gratuito):
 
-- **Worker com Cron Trigger** busca as fontes a cada 10 minutos.
+- **Worker** busca as fontes quando você toca em **↻ Atualizar** (não há coleta automática; para ligar, configure um cron em `wrangler.jsonc`).
 - **D1** guarda os artigos, o que já foi lido, os favoritos e as tags.
 - **Página web** (no próprio Worker) para ler pelo celular ou computador: filtros por assunto, fonte, tag e busca; marcar como lido; favoritar; adicionar e remover tags.
 - **Cloudflare Access** deixa a página só para você (login com código enviado ao seu e-mail).
@@ -29,7 +29,6 @@ Para adicionar ou remover fontes, edite `src/sources.ts`. As regras de tags auto
 
 - Artigos publicados há mais de 14 dias já entram como lidos, para você não começar com centenas de pendências. Cada fonte grava no máximo 60 artigos novos por coleta; o restante entra nas seguintes.
 - Tags automáticas são aplicadas só quando o artigo entra. Se você remover uma, ela não volta.
-- O botão **↻ Atualizar** roda a coleta na hora.
 
 ## Publicar
 
@@ -48,7 +47,7 @@ npx wrangler d1 create radar-noticias
 #    → copie o database_id para wrangler.jsonc
 npm run db:migrate
 
-# 2. Worker (com o cron)
+# 2. Worker
 npm run deploy
 ```
 
