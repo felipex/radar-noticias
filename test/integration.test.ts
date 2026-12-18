@@ -64,6 +64,25 @@ describe("coleta", () => {
     expect(status.last_error).toMatch(/404/);
   });
 
+  it("feed grande: grava no máximo 60 por vez e antigos entram como lidos mesmo fora da 1ª coleta", async () => {
+    const now = Date.now();
+    const items = Array.from({ length: 150 }, (_, i) =>
+      `<item><title>Post ${i}</title><link>https://big.test/p/${i}</link><pubDate>${new Date(now - i * 86_400_000).toUTCString()}</pubDate></item>`,
+    ).join("");
+    const big = { id: "big", name: "Big", category: "ia" as const, kind: "feed" as const, url: "https://big.test/feed" };
+    const f: FetchFn = async () => new Response(`<rss version="2.0"><channel>${items}</channel></rss>`);
+    const [r1] = await runIngest(db, f, [big]);
+    expect(r1.inserted).toBe(60);
+    const [r2] = await runIngest(db, f, [big]);
+    expect(r2.inserted).toBe(60);
+    const unread = await db.prepare("SELECT COUNT(*) n FROM articles WHERE source_id = 'big' AND read_at IS NULL").first<any>();
+    expect(unread.n).toBe(14); // publicados nos últimos 14 dias
+    const tags = await db.prepare("SELECT COUNT(*) n FROM article_tags t JOIN articles a ON a.id = t.article_id WHERE a.source_id = 'big'").first<any>();
+    expect(tags.n).toBe(120);
+    await db.prepare("DELETE FROM article_tags WHERE article_id IN (SELECT id FROM articles WHERE source_id = 'big')").run();
+    await db.prepare("DELETE FROM articles WHERE source_id = 'big'").run();
+  });
+
   it("não duplica na segunda execução", async () => {
     const results = await runIngest(db, fakeFetch, used);
     expect(results.reduce((s, r) => s + r.inserted, 0)).toBe(0);

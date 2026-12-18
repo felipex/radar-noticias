@@ -7,8 +7,10 @@ const USER_AGENT = "Mozilla/5.0 (compatible; RadarNoticias/1.0; leitor pessoal d
 /** No plano gratuito um Worker pode fazer 50 requisições por execução; deixamos folga. */
 const ARTICLE_FETCH_BUDGET = 24;
 const PER_SOURCE_ARTICLE_FETCHES = 5;
-/** Na primeira importação, artigos mais antigos que isto já entram como lidos. */
-const FIRST_IMPORT_UNREAD_DAYS = 14;
+/** Artigos publicados há mais que isto já entram como lidos. */
+const OLD_AFTER_DAYS = 14;
+/** Limite de artigos novos gravados por fonte em cada execução (o resto entra nas próximas). */
+const MAX_NEW_PER_RUN = 60;
 
 export interface SourceResult {
   source: string;
@@ -85,29 +87,43 @@ export async function ingestSource(
   }
 
   const nowIso = now.toISOString();
-  const cutoff = now.getTime() - FIRST_IMPORT_UNREAD_DAYS * 86_400_000;
-  let inserted = 0;
+  const cutoff = now.getTime() - OLD_AFTER_DAYS * 86_400_000;
 
-  for (const [index, item] of fresh.entries()) {
-    let readAt: string | null = null;
-    if (firstImport) {
-      const old = item.publishedAt ? Date.parse(item.publishedAt) < cutoff : index >= PER_SOURCE_ARTICLE_FETCHES;
-      if (old) readAt = nowIso;
-    }
-    const row = await db
-      .prepare(
-        `INSERT OR IGNORE INTO articles (source_id, url, title, summary, published_at, fetched_at, read_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-      )
-      .bind(source.id, item.url, truncate(item.title, 300), item.summary, item.publishedAt, nowIso, readAt)
-      .first<{ id: number }>();
-    if (!row) continue;
-    inserted++;
-    const tags = autoTags(source, item.title, item.summary);
-    await db.batch(
-      tags.map((t) => db.prepare("INSERT OR IGNORE INTO article_tags (article_id, tag, auto) VALUES (?, ?, 1)").bind(row.id, t)),
-    );
+  // Cada artigo vira um INSERT + os INSERTs das tags, tudo em lotes (poucas chamadas ao D1).
+  const toInsert = fresh.slice(0, MAX_NEW_PER_RUN);
+  const groups = toInsert.map((item, index) => {
+    // Artigo antigo que só agora apareceu não é novidade: já entra como lido.
+    const old = item.publishedAt ? Date.parse(item.publishedAt) < cutoff : firstImport && index >= PER_SOURCE_ARTICLE_FETCHES;
+    const stmts = [
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO articles (source_id, url, title, summary, published_at, fetched_at, read_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(source.id, item.url, truncate(item.title, 300), item.summary, item.publishedAt, nowIso, old ? nowIso : null),
+      ...autoTags(source, item.title, item.summary).map((t) =>
+        db.prepare("INSERT OR IGNORE INTO article_tags (article_id, tag, auto) SELECT id, ?, 1 FROM articles WHERE url = ?").bind(t, item.url),
+      ),
+    ];
+    return stmts;
+  });
+
+  let inserted = 0;
+  let batch: D1PreparedStatement[] = [];
+  const firsts = new Set<D1PreparedStatement>(groups.map((g) => g[0]));
+  const flush = async () => {
+    if (!batch.length) return;
+    const results = await db.batch(batch);
+    results.forEach((r, i) => {
+      if (firsts.has(batch[i])) inserted += r.meta.changes ?? 0;
+    });
+    batch = [];
+  };
+  for (const g of groups) {
+    if (batch.length + g.length > 90) await flush();
+    batch.push(...g);
   }
+  await flush();
   return { source: source.id, found: items.length, inserted };
 }
 

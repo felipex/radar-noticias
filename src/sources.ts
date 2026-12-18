@@ -24,7 +24,7 @@ export const SOURCES: Source[] = [
     category: "ia",
     kind: "html",
     url: "https://www.anthropic.com/news",
-    linkPattern: /^https:\/\/www\.anthropic\.com\/(news|research)\/[a-z0-9-]+\/?$/,
+    linkPattern: /^https:\/\/www\.anthropic\.com\/(news|research)\/[a-z0-9]+(-[a-z0-9]+)+\/?$/, // exige hífen: exclui categorias como /news/features
     tags: ["anthropic"],
   },
   {
@@ -33,7 +33,7 @@ export const SOURCES: Source[] = [
     category: "ia",
     kind: "html",
     url: "https://www.anthropic.com/engineering",
-    linkPattern: /^https:\/\/www\.anthropic\.com\/(engineering|research)\/[a-z0-9-]+\/?$/,
+    linkPattern: /^https:\/\/www\.anthropic\.com\/(engineering|research)\/[a-z0-9]+(-[a-z0-9]+)+\/?$/,
     tags: ["anthropic"],
   },
   {

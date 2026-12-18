@@ -27,7 +27,7 @@ Para adicionar ou remover fontes, edite `src/sources.ts`. As regras de tags auto
 
 ### Comportamento da coleta
 
-- Na **primeira** coleta de cada fonte, artigos com mais de 14 dias já entram como lidos, para você não começar com centenas de pendências.
+- Artigos publicados há mais de 14 dias já entram como lidos, para você não começar com centenas de pendências. Cada fonte grava no máximo 60 artigos novos por coleta; o restante entra nas seguintes.
 - Tags automáticas são aplicadas só quando o artigo entra. Se você remover uma, ela não volta.
 - O botão **↻ Atualizar** roda a coleta na hora.
 

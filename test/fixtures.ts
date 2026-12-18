@@ -29,6 +29,7 @@ export const ATOM = `<?xml version="1.0" encoding="UTF-8"?>
 
 export const ANTHROPIC_LIST = `<html><body>
 <a href="/news"><span>News</span></a>
+<a href="/news/features">Features</a>
 <a href="/news/model-hardware-standard-arm"><img src="x.png"></a>
 <a href="/news/model-hardware-standard-arm"><div><h3>Advancing the Model Hardware Standard with Arm</h3><span>Dec 16, 2026</span></div></a>
 <a href="https://www.anthropic.com/research/components-of-agent-memory">The components of agent memory</a>
