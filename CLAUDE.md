@@ -53,6 +53,7 @@ O primeiro `npm run deploy` daqui vai substituir esse bundle pelo gerado do cód
 
 ## Decisões já tomadas
 
+- CNX Software e Nordic DevZone foram removidas (respondiam HTTP 403 ao Worker por bloqueio de robôs). Nunca contornar bloqueio de robôs fingindo ser navegador; fonte bloqueada = trocar ou remover, perguntando ao dono.
 - Plano gratuito do Cloudflare em tudo (Workers, D1, Access).
 - Artigos lidos não são apagados automaticamente; só os da lixeira, após 14 dias ou com "Esvaziar agora".
 - Comentário por artigo: até 2.000 caracteres; texto vazio apaga; entra na busca.
@@ -60,8 +61,6 @@ O primeiro `npm run deploy` daqui vai substituir esse bundle pelo gerado do cód
 
 ## Pendências
 
-- **CNX Software** e **Nordic DevZone** respondem HTTP 403 ao Worker (bloqueio de robôs). Não contornar o bloqueio
-  (por exemplo, fingindo ser um navegador). Opções: trocar por outra fonte ou remover — perguntar ao dono.
 - Fontes `html` (Anthropic, DeepSeek, Kimi) podem quebrar se o site mudar de layout; o erro aparece em
   "Fontes e última coleta", no fim da página.
 

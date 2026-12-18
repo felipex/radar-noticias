@@ -12,13 +12,11 @@ Agregador pessoal de notícias que roda no Cloudflare (plano gratuito):
 | IA | Embarcados |
 |---|---|
 | Anthropic News e Engineering¹ | Hackaday |
-| OpenAI News | CNX Software |
-| Google AI Blog | Interrupt (Memfault/Nordic) |
-| Google DeepMind | Espressif Developer |
-| DeepSeek (notas de lançamento)¹ | Nordic DevZone |
-| Kimi / Moonshot AI¹ | Zephyr Project |
-| | Raspberry Pi |
-| | Embedded.com |
+| OpenAI News | Interrupt (Memfault/Nordic) |
+| Google AI Blog | Espressif Developer |
+| Google DeepMind | Zephyr Project |
+| DeepSeek (notas de lançamento)¹ | Raspberry Pi |
+| Kimi / Moonshot AI¹ | Embedded.com |
 | | Embarcados (embarcados.com.br) |
 
 ¹ Sem RSS oficial: o Worker lê a página de listagem e, para cada artigo novo, busca título, resumo e data nas meta tags do próprio artigo. Se o site mudar de layout, a fonte aparece com erro em **Fontes e última coleta**, no fim da página.

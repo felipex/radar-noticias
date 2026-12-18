@@ -81,7 +81,6 @@ export const SOURCES: Source[] = [
 
   // ---------- Embarcados ----------
   { id: "hackaday", name: "Hackaday", category: "embarcados", kind: "feed", url: "https://hackaday.com/blog/feed/" },
-  { id: "cnx", name: "CNX Software", category: "embarcados", kind: "feed", url: "https://www.cnx-software.com/feed/" },
   {
     id: "interrupt",
     name: "Interrupt (Memfault/Nordic)",
@@ -96,14 +95,6 @@ export const SOURCES: Source[] = [
     kind: "feed",
     url: "https://developer.espressif.com/blog/index.xml",
     tags: ["esp32"],
-  },
-  {
-    id: "nordic",
-    name: "Nordic DevZone",
-    category: "embarcados",
-    kind: "feed",
-    url: "https://devzone.nordicsemi.com/nordic/nordic-blog/b/blog/atom",
-    tags: ["nordic"],
   },
   {
     id: "zephyr",

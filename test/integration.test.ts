@@ -13,15 +13,15 @@ let proxy: Awaited<ReturnType<typeof getPlatformProxy<{ DB: D1Database }>>>;
 let db: D1Database;
 
 const pages: Record<string, string> = {
-  "https://www.cnx-software.com/feed/": RSS,
-  "https://devzone.nordicsemi.com/nordic/nordic-blog/b/blog/atom": ATOM,
+  "https://hackaday.com/blog/feed/": RSS,
+  "https://www.zephyrproject.org/feed/": ATOM,
   "https://www.anthropic.com/news": ANTHROPIC_LIST,
   "https://www.anthropic.com/news/model-hardware-standard-arm": ANTHROPIC_ARTICLE,
   "https://api-docs.deepseek.com/news/news1226": DEEPSEEK_LIST,
 };
 const fakeFetch: FetchFn = async (url) =>
   url in pages ? new Response(pages[url]) : new Response("not found", { status: 404 });
-const used = SOURCES.filter((s) => ["cnx", "nordic", "anthropic-news", "deepseek", "openai"].includes(s.id));
+const used = SOURCES.filter((s) => ["hackaday", "zephyr", "anthropic-news", "deepseek", "openai"].includes(s.id));
 
 const call = async (method: string, path: string, body?: unknown) => {
   const url = new URL("https://radar.test" + path);
@@ -45,8 +45,8 @@ describe("coleta", () => {
   it("importa as fontes e registra o erro da que falhou", async () => {
     const results = await runIngest(db, fakeFetch, used);
     const by = Object.fromEntries(results.map((r) => [r.source, r]));
-    expect(by.cnx.inserted).toBe(2);
-    expect(by.nordic.inserted).toBe(1);
+    expect(by.hackaday.inserted).toBe(2);
+    expect(by.zephyr.inserted).toBe(1);
     expect(by["anthropic-news"].inserted).toBe(2);
     expect(by.deepseek.inserted).toBe(2);
     expect(by.openai.error).toMatch(/HTTP 404/);
@@ -95,8 +95,8 @@ describe("API", () => {
   it("lista não lidos com tags, filtra e pagina", async () => {
     const { data } = await call("GET", "/api/articles");
     expect(data.items.every((i: any) => i.read_at === null)).toBe(true);
-    const cnx = data.items.find((i: any) => i.source_id === "cnx");
-    expect(cnx.tags.map((t: any) => t.tag)).toEqual(expect.arrayContaining(["embarcados", "esp32", "zephyr", "rtos"]));
+    const had = data.items.find((i: any) => i.source_id === "hackaday");
+    expect(had.tags.map((t: any) => t.tag)).toEqual(expect.arrayContaining(["embarcados", "esp32", "zephyr", "rtos"]));
 
     const ia = await call("GET", "/api/articles?category=ia&status=all");
     expect(ia.data.items.every((i: any) => ["anthropic-news", "deepseek"].includes(i.source_id))).toBe(true);
@@ -112,7 +112,7 @@ describe("API", () => {
   });
 
   it("marca lido, favorito e edita tags", async () => {
-    const { data } = await call("GET", "/api/articles?source=cnx");
+    const { data } = await call("GET", "/api/articles?source=hackaday");
     const id = data.items[0].id;
     expect((await call("PATCH", `/api/articles/${id}`, { read: true, starred: true })).status).toBe(200);
     expect((await call("POST", `/api/articles/${id}/tags`, { tag: "  Ler Depois " })).data.tag).toBe("ler-depois");
@@ -128,7 +128,7 @@ describe("API", () => {
   });
 
   it("salva, busca e apaga comentário", async () => {
-    const { data } = await call("GET", "/api/articles?status=all&source=nordic");
+    const { data } = await call("GET", "/api/articles?status=all&source=zephyr");
     const id = data.items[0].id;
     expect(data.items[0].note).toBeNull();
     await call("PATCH", `/api/articles/${id}`, { note: "  Testar no nRF54L15 da bancada \n segunda linha " });
@@ -136,17 +136,17 @@ describe("API", () => {
     expect(found.data.items.map((i: any) => i.id)).toEqual([id]);
     expect(found.data.items[0].note).toBe("Testar no nRF54L15 da bancada \n segunda linha");
     await call("PATCH", `/api/articles/${id}`, { note: "x".repeat(5000) });
-    expect((await call("GET", "/api/articles?status=all&source=nordic")).data.items[0].note).toHaveLength(2000);
+    expect((await call("GET", "/api/articles?status=all&source=zephyr")).data.items[0].note).toHaveLength(2000);
     await call("PATCH", `/api/articles/${id}`, { note: "   " });
-    expect((await call("GET", "/api/articles?status=all&source=nordic")).data.items[0].note).toBeNull();
+    expect((await call("GET", "/api/articles?status=all&source=zephyr")).data.items[0].note).toBeNull();
   });
 
   it("lixeira: some das listas, aparece na aba, é apagada depois de 14 dias e não volta", async () => {
-    const { data } = await call("GET", "/api/articles?status=all&source=cnx");
+    const { data } = await call("GET", "/api/articles?status=all&source=hackaday");
     const art = data.items.find((i: any) => !i.tags.some((t: any) => t.tag === "ler-depois"));
     const id = art.id, url = art.url;
     await call("PATCH", `/api/articles/${id}`, { trashed: true });
-    expect((await call("GET", "/api/articles?status=all&source=cnx")).data.items.some((i: any) => i.id === id)).toBe(false);
+    expect((await call("GET", "/api/articles?status=all&source=hackaday")).data.items.some((i: any) => i.id === id)).toBe(false);
     const trash = await call("GET", "/api/articles?status=trash");
     expect(trash.data.items.map((i: any) => i.id)).toEqual([id]);
     expect((await call("GET", "/api/meta")).data.totals.trashed).toBe(1);
@@ -165,7 +165,7 @@ describe("API", () => {
     expect(await db.prepare("SELECT url FROM deleted_urls").all<any>()).toMatchObject({ results: [{ url }] });
 
     // a próxima coleta não traz de volta
-    const [r] = await runIngest(db, fakeFetch, used.filter((s) => s.id === "cnx"));
+    const [r] = await runIngest(db, fakeFetch, used.filter((s) => s.id === "hackaday"));
     expect(r.inserted).toBe(0);
     expect(await db.prepare("SELECT COUNT(*) n FROM articles WHERE url = ?").bind(url).first<any>()).toEqual({ n: 0 });
   });

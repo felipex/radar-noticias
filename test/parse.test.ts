@@ -57,7 +57,7 @@ describe("parseArticleMeta", () => {
 
 describe("autoTags", () => {
   it("combina categoria, tags da fonte e regras", () => {
-    const tags = autoTags(src("cnx"), "ESP32-C5 runs Zephyr RTOS", "with Rust drivers");
+    const tags = autoTags(src("hackaday"), "ESP32-C5 runs Zephyr RTOS", "with Rust drivers");
     expect(tags).toEqual(expect.arrayContaining(["embarcados", "esp32", "zephyr", "rtos", "rust"]));
     expect(autoTags(src("openai"), "Introducing a new coding agent", "")).toEqual(
       expect.arrayContaining(["ia", "openai", "agentes", "código"]),
