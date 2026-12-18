@@ -2,7 +2,7 @@
 
 Agregador pessoal de notícias que roda no Cloudflare (plano gratuito):
 
-- **Worker com Cron Trigger** busca as fontes a cada 2 horas.
+- **Worker com Cron Trigger** busca as fontes a cada 10 minutos.
 - **D1** guarda os artigos, o que já foi lido, os favoritos e as tags.
 - **Página web** (no próprio Worker) para ler pelo celular ou computador: filtros por assunto, fonte, tag e busca; marcar como lido; favoritar; adicionar e remover tags.
 - **Cloudflare Access** deixa a página só para você (login com código enviado ao seu e-mail).
@@ -73,7 +73,7 @@ npm test             # parsers, coleta + API num D1 local, verificação do toke
 npm run typecheck
 ```
 
-Para disparar a coleta agendada localmente: `curl "http://localhost:8787/__scheduled?cron=17+*/2+*+*+*"`.
+Para disparar a coleta agendada localmente: `curl "http://localhost:8787/__scheduled?cron=*/10+*+*+*+*"`.
 
 ## Estrutura
 

@@ -5,15 +5,15 @@
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
 
-  // Coleta a cada 2 horas (horário UTC).
-  "triggers": { "crons": ["17 */2 * * *"] },
+  // Coleta a cada 10 minutos.
+  "triggers": { "crons": ["*/10 * * * *"] },
 
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "radar-noticias",
       // Troque pelo ID que aparece ao criar o banco (wrangler d1 create radar-noticias).
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "d6a7ca96-b672-4963-8247-be6d8bc3658e",
       "migrations_dir": "migrations"
     }
   ],
