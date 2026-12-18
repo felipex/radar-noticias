@@ -71,6 +71,8 @@ rode o wrangler com `CLOUDFLARE_API_TOKEN=proxy-injected` e `WRANGLER_SEND_METRI
 
 ## Pendências
 
+- **Interrupt (Memfault/Nordic)** passou a responder HTTP 403 ao Worker em 18/12/2026. Não contornar; perguntar ao dono se troca ou remove
+  (dá para só desativar pela página).
 - Fontes `html` (Anthropic, DeepSeek, Kimi) podem quebrar se o site mudar de layout; o erro aparece em
   "Fontes e última coleta", no fim da página.
 
