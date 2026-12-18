@@ -31,8 +31,7 @@ npm run deploy
 Requer `CLOUDFLARE_API_TOKEN` (Workers Scripts e D1, escrita) e acesso de rede a `api.cloudflare.com`.
 Antes de publicar ou rodar migração remota, confirme com o dono.
 
-Migrações já aplicadas em produção: `0001_init.sql`, `0002_notes.sql`, `0003_trash.sql` (registradas na tabela `d1_migrations`).
-`0004_custom_sources.sql` (fontes cadastradas, categorias, fontes desativadas) ainda **não** foi aplicada em produção: aplicar antes do deploy que a usa.
+Migrações já aplicadas em produção: `0001_init.sql`, `0002_notes.sql`, `0003_trash.sql`, `0004_custom_sources.sql` (registradas na tabela `d1_migrations`).
 A partir de 18/12/2026 o Worker é publicado com `npm run deploy` (wrangler), a partir do código do repositório.
 Nesta nuvem, o token fica salvo como segredo de rede do ambiente `radar-noticias` (o proxy injeta no `api.cloudflare.com`):
 rode o wrangler com `CLOUDFLARE_API_TOKEN=proxy-injected` e `WRANGLER_SEND_METRICS=false`.
