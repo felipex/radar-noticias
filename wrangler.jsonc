@@ -18,9 +18,9 @@
     }
   ],
 
-  // Preencha depois de criar a aplicação no Cloudflare Access (veja o README).
+  // Cloudflare Access: domínio da equipe e AUD da aplicação "Radar de notícias".
   "vars": {
-    "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": ""
+    "ACCESS_TEAM_DOMAIN": "https://autumn-dew-5034.cloudflareaccess.com",
+    "ACCESS_AUD": "5516fe97e0b0f1a0aa43c103305e09bddc18de7b88123e34ed7e15c780438517"
   }
 }
