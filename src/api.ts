@@ -1,5 +1,5 @@
-import { SOURCES } from "./sources";
-import { purgeTrash, runIngest } from "./ingest";
+import { createSource, InputError, loadCatalog, removeSource, updateSource, type Catalog } from "./catalog";
+import { purgeTrash, runIngest, type FetchFn } from "./ingest";
 
 export interface Env {
   DB: D1Database;
@@ -35,7 +35,8 @@ function readFilters(p: URLSearchParams): Filters {
   };
 }
 
-function whereClause(f: Filters): { sql: string; args: unknown[] } {
+/** `catalog` só é necessário quando há filtro de categoria. */
+function whereClause(f: Filters, catalog?: Catalog): { sql: string; args: unknown[] } {
   const parts: string[] = [];
   const args: unknown[] = [];
   parts.push(f.status === "trash" ? "a.trashed_at IS NOT NULL" : "a.trashed_at IS NULL");
@@ -43,7 +44,7 @@ function whereClause(f: Filters): { sql: string; args: unknown[] } {
   else if (f.status === "read") parts.push("a.read_at IS NOT NULL");
   else if (f.status === "starred") parts.push("a.starred = 1");
   if (f.category) {
-    const ids = SOURCES.filter((s) => s.category === f.category).map((s) => s.id);
+    const ids = (catalog?.sources ?? []).filter((s) => s.category === f.category).map((s) => s.id);
     parts.push(`a.source_id IN (${ids.map(() => "?").join(",") || "''"})`);
     args.push(...ids);
   }
@@ -65,7 +66,7 @@ function whereClause(f: Filters): { sql: string; args: unknown[] } {
 async function listArticles(env: Env, p: URLSearchParams) {
   const f = readFilters(p);
   const limit = Math.min(Math.max(Number(p.get("limit")) || 30, 1), 100);
-  const where = whereClause(f);
+  const where = whereClause(f, f.category ? await loadCatalog(env.DB) : undefined);
   const cursor = p.get("cursor");
   let sql = where.sql;
   const args = [...where.args];
@@ -94,7 +95,8 @@ async function listArticles(env: Env, p: URLSearchParams) {
 }
 
 async function meta(env: Env) {
-  const [unreadBySource, status, tags, totals] = await Promise.all([
+  const [catalog, unreadBySource, status, tags, totals] = await Promise.all([
+    loadCatalog(env.DB),
     env.DB.prepare("SELECT source_id, COUNT(*) AS n FROM articles WHERE read_at IS NULL AND trashed_at IS NULL GROUP BY source_id").all<{ source_id: string; n: number }>(),
     env.DB.prepare("SELECT * FROM source_status").all<Record<string, unknown>>(),
     env.DB.prepare(
@@ -107,7 +109,11 @@ async function meta(env: Env) {
   const unread = new Map(unreadBySource.results.map((r) => [r.source_id, r.n]));
   const st = new Map(status.results.map((r) => [r.source_id as string, r]));
   return {
-    sources: SOURCES.map((s) => ({ id: s.id, name: s.name, category: s.category, url: s.url, unread: unread.get(s.id) ?? 0, status: st.get(s.id) ?? null })),
+    sources: catalog.sources.map((s) => ({
+      id: s.id, name: s.name, category: s.category, url: s.url, custom: s.custom, enabled: s.enabled,
+      unread: unread.get(s.id) ?? 0, status: st.get(s.id) ?? null,
+    })),
+    categories: catalog.categories,
     tags: tags.results,
     totals,
   };
@@ -121,7 +127,16 @@ async function body(req: Request): Promise<Record<string, unknown>> {
   }
 }
 
-export async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
+export async function handleApi(req: Request, env: Env, url: URL, fetchFn: FetchFn = fetch): Promise<Response> {
+  try {
+    return await route(req, env, url, fetchFn);
+  } catch (e) {
+    if (e instanceof InputError) return json({ error: e.message }, 400);
+    throw e;
+  }
+}
+
+async function route(req: Request, env: Env, url: URL, fetchFn: FetchFn): Promise<Response> {
   const path = url.pathname;
   const method = req.method;
 
@@ -136,7 +151,7 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
 
   if (method === "POST" && path === "/api/refresh") {
     const purged = await purgeTrash(env.DB);
-    return json({ results: await runIngest(env.DB), purged });
+    return json({ results: await runIngest(env.DB, fetchFn), purged });
   }
   if (method === "POST" && path === "/api/trash/empty") return json({ purged: await purgeTrash(env.DB, 0) });
 
@@ -144,10 +159,23 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
     const b = await body(req);
     const f = readFilters(new URLSearchParams(Object.entries(b).filter(([, v]) => typeof v === "string") as [string, string][]));
     f.status = "unread";
-    const where = whereClause(f);
+    const where = whereClause(f, f.category ? await loadCatalog(env.DB) : undefined);
     const r = await env.DB.prepare(`UPDATE articles AS a SET read_at = ? ${where.sql}`).bind(new Date().toISOString(), ...where.args).run();
     return json({ updated: r.meta.changes });
   }
+
+  if (method === "POST" && path === "/api/sources") {
+    const source = await createSource(env.DB, fetchFn, await body(req));
+    // Já traz os artigos da fonte nova, sem esperar a próxima atualização.
+    const [result] = await runIngest(env.DB, fetchFn, [source]);
+    return json({ source, result }, 201);
+  }
+  const sm = path.match(/^\/api\/sources\/([a-z0-9-]{1,40})$/);
+  if (sm && method === "PATCH") {
+    await updateSource(env.DB, sm[1], await body(req));
+    return json({ ok: true });
+  }
+  if (sm && method === "DELETE") return json({ ok: true, trashed: await removeSource(env.DB, sm[1]) });
 
   const m = path.match(/^\/api\/articles\/(\d+)(?:\/tags(?:\/([^/]+))?)?$/);
   if (m) {

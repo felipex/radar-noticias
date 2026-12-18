@@ -1,11 +1,16 @@
-import { SOURCES, TAG_RULES, type Source } from "./sources";
+import { TAG_RULES, type Source } from "./sources";
+import { loadCatalog } from "./catalog";
 import { dateFromUrl, parseArticleMeta, parseFeed, parseLinkList, toText, truncate, type ParsedItem } from "./parse";
 
 export type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
 const USER_AGENT = "Mozilla/5.0 (compatible; RadarNoticias/1.0; leitor pessoal de RSS)";
-/** No plano gratuito um Worker pode fazer 50 requisições por execução; deixamos folga. */
-const ARTICLE_FETCH_BUDGET = 24;
+/**
+ * No plano gratuito um Worker pode fazer 50 requisições externas por execução: uma por fonte,
+ * e o que sobrar (com folga, até 24) vai para as páginas de artigos das fontes sem feed.
+ */
+const MAX_ARTICLE_FETCHES = 24;
+const SUBREQUEST_LIMIT = 48;
 const PER_SOURCE_ARTICLE_FETCHES = 5;
 /** Artigos publicados há mais que isto já entram como lidos. */
 const OLD_AFTER_DAYS = 14;
@@ -26,7 +31,7 @@ export function autoTags(source: Source, title: string, summary: string): string
   return [...tags];
 }
 
-async function get(fetchFn: FetchFn, url: string): Promise<string> {
+export async function get(fetchFn: FetchFn, url: string): Promise<string> {
   const res = await fetchFn(url, {
     headers: { "user-agent": USER_AGENT, accept: "application/rss+xml, application/atom+xml, text/html;q=0.9, */*;q=0.8" },
     signal: AbortSignal.timeout(15_000),
@@ -36,19 +41,23 @@ async function get(fetchFn: FetchFn, url: string): Promise<string> {
   return res.text();
 }
 
-async function existingUrls(db: D1Database, urls: string[]): Promise<Set<string>> {
-  const found = new Set<string>();
-  // Inclui os endereços apagados, para que um artigo removido não volte. (D1 aceita até 100 parâmetros.)
+/**
+ * Numa só ida ao D1: quais URLs já existem (em `articles` ou em `deleted_urls`, para um artigo apagado
+ * não voltar) e se a fonte ainda não tem nenhum artigo. Lotes de 45 URLs: o D1 aceita até 100 parâmetros.
+ */
+async function lookup(db: D1Database, sourceId: string, urls: string[]): Promise<{ known: Set<string>; firstImport: boolean }> {
+  const stmts = [db.prepare("SELECT COUNT(*) AS n FROM articles WHERE source_id = ?").bind(sourceId)];
   for (let i = 0; i < urls.length; i += 45) {
     const chunk = urls.slice(i, i + 45);
     const marks = chunk.map(() => "?").join(",");
-    const { results } = await db
-      .prepare(`SELECT url FROM articles WHERE url IN (${marks}) UNION SELECT url FROM deleted_urls WHERE url IN (${marks})`)
-      .bind(...chunk, ...chunk)
-      .all<{ url: string }>();
-    for (const r of results) found.add(r.url);
+    stmts.push(
+      db.prepare(`SELECT url FROM articles WHERE url IN (${marks}) UNION SELECT url FROM deleted_urls WHERE url IN (${marks})`).bind(...chunk, ...chunk),
+    );
   }
-  return found;
+  const [count, ...rest] = await db.batch(stmts);
+  const known = new Set<string>();
+  for (const r of rest) for (const row of r.results as { url: string }[]) known.add(row.url);
+  return { known, firstImport: ((count.results[0] as { n: number } | undefined)?.n ?? 0) === 0 };
 }
 
 export async function ingestSource(
@@ -64,10 +73,8 @@ export async function ingestSource(
 
   if (items.length === 0) throw new Error("nenhum artigo encontrado (o site pode ter mudado de formato)");
 
-  const known = await existingUrls(db, items.map((i) => i.url));
+  const { known, firstImport } = await lookup(db, source.id, items.map((i) => i.url));
   const fresh = items.filter((i) => !known.has(i.url));
-  const count = await db.prepare("SELECT COUNT(*) AS n FROM articles WHERE source_id = ?").bind(source.id).first<{ n: number }>();
-  const firstImport = (count?.n ?? 0) === 0;
 
   // Páginas sem feed: busca título, resumo e data no próprio artigo (com limite de requisições).
   if (source.kind === "html") {
@@ -122,7 +129,7 @@ export async function ingestSource(
     batch = [];
   };
   for (const g of groups) {
-    if (batch.length + g.length > 90) await flush();
+    if (batch.length + g.length > 500) await flush();
     batch.push(...g);
   }
   await flush();
@@ -147,8 +154,10 @@ export async function purgeTrash(db: D1Database, days = TRASH_DAYS, now = new Da
   return results[2].meta.changes ?? 0;
 }
 
-export async function runIngest(db: D1Database, fetchFn: FetchFn = fetch, sources: Source[] = SOURCES): Promise<SourceResult[]> {
-  const budget = { left: ARTICLE_FETCH_BUDGET };
+/** Coleta as fontes indicadas ou, sem `sources`, todas as fontes ativas do catálogo. */
+export async function runIngest(db: D1Database, fetchFn: FetchFn = fetch, sources?: Source[]): Promise<SourceResult[]> {
+  sources ??= (await loadCatalog(db)).sources.filter((s) => s.enabled);
+  const budget = { left: Math.max(0, Math.min(MAX_ARTICLE_FETCHES, SUBREQUEST_LIMIT - sources.length)) };
   const results = await Promise.all(
     sources.map(async (s): Promise<SourceResult> => {
       try {
@@ -159,6 +168,7 @@ export async function runIngest(db: D1Database, fetchFn: FetchFn = fetch, source
     }),
   );
   const now = new Date().toISOString();
+  if (!results.length) return results;
   await db.batch(
     results.map((r) =>
       db
