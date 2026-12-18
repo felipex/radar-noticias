@@ -48,7 +48,8 @@ rode o wrangler com `CLOUDFLARE_API_TOKEN=proxy-injected` e `WRANGLER_SEND_METRI
   - deduplicação por URL, consultando `articles` **e** `deleted_urls` (lotes de 45: o D1 aceita no máximo 100 parâmetros),
     numa só ida ao D1 por fonte (`db.batch`): o plano gratuito permite 50 consultas por execução;
   - no máximo 60 artigos novos por fonte por coleta (`MAX_NEW_PER_RUN`), gravados com `db.batch`;
-  - artigos publicados há mais de 14 dias entram como lidos (`OLD_AFTER_DAYS`);
+  - artigos publicados há mais de 14 dias entram como lidos (`OLD_AFTER_DAYS`); sem data, entram como não lidos
+    (antes, na 1ª coleta de uma fonte `html`, os sem data depois do 5º entravam como lidos e isso escondia artigos novos);
   - fontes `html` buscam título/resumo/data nas meta tags do artigo, até 5 por fonte e até 24 no total por execução,
     menos quando há muitas fontes (o total de requisições fica abaixo de 48; limite de 50 subrequisições do plano gratuito);
   - `purgeTrash`: apaga o que está na lixeira há mais de 14 dias e guarda só a URL em `deleted_urls`, para o artigo não voltar.

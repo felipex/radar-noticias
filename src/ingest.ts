@@ -43,10 +43,10 @@ export async function get(fetchFn: FetchFn, url: string): Promise<string> {
 
 /**
  * Numa só ida ao D1: quais URLs já existem (em `articles` ou em `deleted_urls`, para um artigo apagado
- * não voltar) e se a fonte ainda não tem nenhum artigo. Lotes de 45 URLs: o D1 aceita até 100 parâmetros.
+ * não voltar). Lotes de 45 URLs: o D1 aceita até 100 parâmetros.
  */
-async function lookup(db: D1Database, sourceId: string, urls: string[]): Promise<{ known: Set<string>; firstImport: boolean }> {
-  const stmts = [db.prepare("SELECT COUNT(*) AS n FROM articles WHERE source_id = ?").bind(sourceId)];
+async function existingUrls(db: D1Database, urls: string[]): Promise<Set<string>> {
+  const stmts: D1PreparedStatement[] = [];
   for (let i = 0; i < urls.length; i += 45) {
     const chunk = urls.slice(i, i + 45);
     const marks = chunk.map(() => "?").join(",");
@@ -54,10 +54,10 @@ async function lookup(db: D1Database, sourceId: string, urls: string[]): Promise
       db.prepare(`SELECT url FROM articles WHERE url IN (${marks}) UNION SELECT url FROM deleted_urls WHERE url IN (${marks})`).bind(...chunk, ...chunk),
     );
   }
-  const [count, ...rest] = await db.batch(stmts);
   const known = new Set<string>();
-  for (const r of rest) for (const row of r.results as { url: string }[]) known.add(row.url);
-  return { known, firstImport: ((count.results[0] as { n: number } | undefined)?.n ?? 0) === 0 };
+  if (!stmts.length) return known;
+  for (const r of await db.batch(stmts)) for (const row of r.results as { url: string }[]) known.add(row.url);
+  return known;
 }
 
 export async function ingestSource(
@@ -73,7 +73,7 @@ export async function ingestSource(
 
   if (items.length === 0) throw new Error("nenhum artigo encontrado (o site pode ter mudado de formato)");
 
-  const { known, firstImport } = await lookup(db, source.id, items.map((i) => i.url));
+  const known = await existingUrls(db, items.map((i) => i.url));
   const fresh = items.filter((i) => !known.has(i.url));
 
   // Páginas sem feed: busca título, resumo e data no próprio artigo (com limite de requisições).
@@ -100,9 +100,10 @@ export async function ingestSource(
 
   // Cada artigo vira um INSERT + os INSERTs das tags, tudo em lotes (poucas chamadas ao D1).
   const toInsert = fresh.slice(0, MAX_NEW_PER_RUN);
-  const groups = toInsert.map((item, index) => {
+  const groups = toInsert.map((item) => {
     // Artigo antigo que só agora apareceu não é novidade: já entra como lido.
-    const old = item.publishedAt ? Date.parse(item.publishedAt) < cutoff : firstImport && index >= PER_SOURCE_ARTICLE_FETCHES;
+    // Sem data, não dá para saber: entra como não lido (a ordem da página não indica o mais novo).
+    const old = item.publishedAt ? Date.parse(item.publishedAt) < cutoff : false;
     const stmts = [
       db
         .prepare(
