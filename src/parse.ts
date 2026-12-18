@@ -161,3 +161,30 @@ export function dateFromUrl(url: string): string | null {
   if (!m) return null;
   return toIsoDate(`20${m[1]}-${m[2]}-${m[3]}T00:00:00Z`);
 }
+
+/** Indica se o texto parece um feed RSS/Atom (e não uma página HTML). */
+export function looksLikeFeed(body: string): boolean {
+  const head = body.slice(0, 2000).replace(/<\?xml[^>]*>|<!--[\s\S]*?-->/g, "").trimStart();
+  return /^<(rss|feed|rdf:RDF)[\s>]/i.test(head);
+}
+
+/** Título do feed (o do canal, não o de um item). */
+export function parseFeedTitle(xml: string): string | null {
+  const head = xml.split(/<(item|entry)[\s>]/i)[0];
+  const t = tagContent(head, ["title"]);
+  return t ? toText(t) || null : null;
+}
+
+/** Endereços de feeds anunciados numa página HTML (<link rel="alternate" type="application/rss+xml">). */
+export function findFeedLinks(html: string, pageUrl: string): string[] {
+  const out: string[] = [];
+  for (const tag of html.slice(0, 300_000).match(/<link\b[^>]*>/gi) ?? []) {
+    const rel = (attr(tag, "rel") ?? "").toLowerCase().split(/\s+/);
+    const type = (attr(tag, "type") ?? "").toLowerCase();
+    if (!rel.includes("alternate") || !/^application\/(rss|atom)\+xml/.test(type)) continue;
+    const href = attr(tag, "href");
+    const url = href ? normalizeUrl(href, pageUrl) : null;
+    if (url && !out.includes(url)) out.push(url);
+  }
+  return out;
+}

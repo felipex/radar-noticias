@@ -2,7 +2,19 @@
 // kind "feed": RSS ou Atom.
 // kind "html": página de listagem sem feed; o Worker extrai os links que casam com `linkPattern`.
 
-export type Category = "ia" | "embarcados";
+/** Identificador da categoria: "ia", "embarcados" ou uma criada pela página. Vira também tag automática. */
+export type Category = string;
+
+export interface CategoryInfo {
+  id: string;
+  name: string;
+}
+
+/** Categorias fixas. As criadas pela página ficam na tabela `categories`. */
+export const BUILTIN_CATEGORIES: CategoryInfo[] = [
+  { id: "ia", name: "IA" },
+  { id: "embarcados", name: "Embarcados" },
+];
 
 export interface Source {
   id: string;

@@ -49,7 +49,6 @@ export const PAGE = /* html */ `<!doctype html>
   .card.read { opacity: .62; }
   .meta { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-  .dot.ia { background: var(--ia); } .dot.embarcados { background: var(--emb); }
   .title { display: block; font-size: 17px; font-weight: 600; color: var(--ink); text-decoration: none; margin: 4px 0; line-height: 1.3; }
   .title:visited { color: var(--ink); }
   .title:hover { color: var(--accent); }
@@ -68,11 +67,24 @@ export const PAGE = /* html */ `<!doctype html>
   .more { display: block; margin: 16px auto; }
   details.sources { margin-top: 24px; font-size: 14px; }
   details.sources summary { cursor: pointer; color: var(--muted); }
-  .srcs { display: grid; gap: 4px; margin-top: 8px; }
-  .src { display: flex; gap: 4px 8px; align-items: baseline; flex-wrap: wrap; }
-  .src a { color: var(--ink); }
-  .src .err { flex-basis: 100%; padding-left: 16px; }
+  .srcs { display: grid; gap: 2px; margin-top: 8px; }
+  .src { display: grid; grid-template-columns: 8px 1fr auto; gap: 0 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .src .info { display: grid; min-width: 0; }
+  .src a { color: var(--ink); overflow-wrap: anywhere; }
+  .src .count { font-size: 12.5px; }
+  .src .err { grid-column: 2 / -1; }
   .src .err { color: var(--danger); font-size: 12.5px; }
+  .src.off { opacity: .55; }
+  .src .acts { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+  .mini { border: 1px solid var(--line); background: transparent; border-radius: 999px; padding: 2px 10px; min-height: 30px; cursor: pointer; font-size: 13px; }
+  .mini.danger { color: var(--danger); }
+  .srchead { display: flex; margin: 10px 0 4px; }
+  .srcform { display: grid; gap: 10px; margin: 8px 0 12px; padding: 12px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+  .srcform h2 { font-size: 16px; margin: 0; }
+  .srcform label { display: grid; gap: 4px; font-size: 13.5px; color: var(--muted); }
+  .srcform input, .srcform select { width: 100%; min-height: 40px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 10px; padding: 6px 10px; font-size: 16px; }
+  .srcform input:disabled { opacity: .7; }
+  .srcform .hint { font-size: 12.5px; color: var(--muted); margin: 0; }
   .note { margin: 8px 0 0; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 6px; font-size: 14.5px; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
   .note-edit { margin-top: 8px; display: grid; gap: 6px; }
   .note-input { width: 100%; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 15px; color: inherit; resize: vertical; }
@@ -99,11 +111,7 @@ export const PAGE = /* html */ `<!doctype html>
       <button class="tab" data-status="all">Todos</button>
       <button class="tab" data-status="trash">Lixeira</button>
     </div>
-    <div class="chips" role="group" aria-label="Assunto">
-      <button class="tab" data-category="">Tudo</button>
-      <button class="tab" data-category="ia">IA</button>
-      <button class="tab" data-category="embarcados">Embarcados</button>
-    </div>
+    <div class="chips" id="cats" role="group" aria-label="Assunto"></div>
     <div class="filters">
       <select id="source" aria-label="Fonte"><option value="">Todas as fontes</option></select>
       <select id="tag" aria-label="Tag"><option value="">Todas as tags</option></select>
@@ -122,8 +130,24 @@ export const PAGE = /* html */ `<!doctype html>
   <div class="list" id="list"></div>
   <button class="btn more" id="more" hidden>Carregar mais</button>
 
-  <details class="sources">
+  <details class="sources" id="srcbox">
     <summary>Fontes e última coleta</summary>
+    <div class="srchead"><button class="btn" id="addsrc">+ Cadastrar fonte</button></div>
+    <form class="srcform" id="srcform" hidden novalidate>
+      <h2 id="sf-title">Cadastrar fonte</h2>
+      <label>Endereço do site ou do feed
+        <input id="sf-url" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://exemplo.com/blog">
+      </label>
+      <p class="hint" id="sf-urlhint">Só sites com RSS ou Atom. Se colar o endereço do site, o Radar procura o feed sozinho.</p>
+      <label>Nome <input id="sf-name" maxlength="60" placeholder="Opcional: usa o título do feed"></label>
+      <label>Categoria <select id="sf-cat"></select></label>
+      <label id="sf-newcat-l" hidden>Nome da nova categoria <input id="sf-newcat" maxlength="40" placeholder="Ex.: Segurança"></label>
+      <div class="note-btns">
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="sf-cancel">Cancelar</button>
+        <button type="submit" class="btn primary" id="sf-save">Cadastrar</button>
+      </div>
+    </form>
     <div class="srcs" id="srcs"></div>
   </details>
 </div>
@@ -133,6 +157,15 @@ export const PAGE = /* html */ `<!doctype html>
 const state = { status: "unread", category: "", source: "", tag: "", q: "", cursor: null, meta: null };
 const $ = (id) => document.getElementById(id);
 const sourceInfo = (id) => state.meta?.sources.find((s) => s.id === id);
+const PALETTE = ["#c0563f", "#8a5cc2", "#2f7fb8", "#b08a1e", "#c2477f", "#4f8f3a", "#d07a2a", "#5b7d99"];
+function catColor(id) {
+  if (id === "ia") return "var(--ia)";
+  if (id === "embarcados") return "var(--emb)";
+  let h = 0; for (const c of String(id || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return id ? PALETTE[h % PALETTE.length] : "var(--line)";
+}
+const dot = (cat) => el("span", { class: "dot", style: "background:" + catColor(cat) });
+const usedCategories = () => (state.meta?.categories || []).filter((c) => state.meta.sources.some((s) => s.category === c.id));
 
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2500); }
 
@@ -189,20 +222,89 @@ async function loadMeta() {
   $("count").textContent = (m.totals?.unread ?? 0) + " não lidos";
   const src = $("source"), cur = state.source;
   src.replaceChildren(el("option", { value: "" }, "Todas as fontes"));
-  for (const cat of ["ia", "embarcados"]) {
-    const g = el("optgroup", { label: cat === "ia" ? "IA" : "Embarcados" });
-    for (const s of m.sources.filter((s) => s.category === cat)) g.append(el("option", { value: s.id }, s.name + (s.unread ? " (" + s.unread + ")" : "")));
+  const cats = usedCategories();
+  for (const cat of cats) {
+    const g = el("optgroup", { label: cat.name });
+    for (const s of m.sources.filter((s) => s.category === cat.id)) g.append(el("option", { value: s.id }, s.name + (s.unread ? " (" + s.unread + ")" : "") + (s.enabled ? "" : " · desativada")));
     src.append(g);
   }
   src.value = cur;
+  $("cats").replaceChildren(...[{ id: "", name: "Tudo" }, ...cats].map((c) =>
+    el("button", { class: "tab", "data-category": c.id, "aria-pressed": c.id === state.category, onclick: () => { state.category = c.id; reload(); } }, c.name)));
   const tg = $("tag"), curT = state.tag;
   tg.replaceChildren(el("option", { value: "" }, "Todas as tags"), ...m.tags.map((t) => el("option", { value: t.tag }, t.tag + (t.unread ? " (" + t.unread + ")" : ""))));
   tg.value = curT;
-  $("srcs").replaceChildren(...m.sources.map((s) => el("div", { class: "src" },
-    el("span", { class: "dot " + s.category }),
-    el("a", { href: s.url, target: "_blank", rel: "noopener" }, s.name),
-    el("span", { class: "count" }, s.status?.last_ok ? "ok " + when(s.status.last_ok) : "ainda não coletada"),
-    s.status?.last_error ? el("span", { class: "err" }, "⚠ " + s.status.last_error) : null)));
+  $("srcs").replaceChildren(...m.sources.map((s) => el("div", { class: "src" + (s.enabled ? "" : " off") },
+    dot(s.category),
+    el("span", { class: "info" },
+      el("a", { href: s.url, target: "_blank", rel: "noopener" }, s.name),
+      el("span", { class: "count" }, (s.custom ? "cadastrada · " : "") + (!s.enabled ? "desativada" : s.status?.last_ok ? "ok " + when(s.status.last_ok) : "ainda não coletada"))),
+    el("span", { class: "acts" },
+      s.custom ? el("button", { class: "mini", onclick: () => openSourceForm(s) }, "Editar") : null,
+      s.custom ? el("button", { class: "mini danger", onclick: () => removeSource(s) }, "Remover") : null,
+      el("button", { class: "mini", title: s.enabled ? "Parar de coletar esta fonte" : "Voltar a coletar esta fonte", onclick: () => toggleSource(s) }, s.enabled ? "Desativar" : "Ativar")),
+    s.enabled && s.status?.last_error ? el("span", { class: "err" }, "⚠ " + s.status.last_error) : null)));
+}
+
+// ---------- Cadastro de fontes ----------
+let editingSource = null;
+function fillCategorySelect(selected) {
+  const sel = $("sf-cat");
+  sel.replaceChildren(...(state.meta?.categories || []).map((c) => el("option", { value: c.id }, c.name)), el("option", { value: "__new" }, "+ Nova categoria…"));
+  sel.value = selected || sel.options[0].value;
+  $("sf-newcat-l").hidden = sel.value !== "__new";
+}
+function openSourceForm(s) {
+  editingSource = s || null;
+  $("srcbox").open = true;
+  $("sf-title").textContent = s ? "Editar fonte" : "Cadastrar fonte";
+  $("sf-save").textContent = s ? "Salvar" : "Cadastrar";
+  $("sf-url").value = s ? s.url : ""; $("sf-url").disabled = !!s;
+  $("sf-urlhint").hidden = !!s;
+  $("sf-name").value = s ? s.name : ""; $("sf-newcat").value = "";
+  fillCategorySelect(s ? s.category : (state.category || ""));
+  $("srcform").hidden = false; $("addsrc").hidden = true;
+  setTimeout(() => (s ? $("sf-name") : $("sf-url")).focus(), 0);
+}
+function closeSourceForm() { $("srcform").hidden = true; $("addsrc").hidden = false; editingSource = null; }
+async function saveSource(e) {
+  e.preventDefault();
+  const b = { name: $("sf-name").value.trim() };
+  if ($("sf-cat").value === "__new") b.newCategory = $("sf-newcat").value.trim(); else b.category = $("sf-cat").value;
+  if (b.category === undefined && !b.newCategory) return toast("Informe o nome da nova categoria");
+  const btn = $("sf-save"); btn.disabled = true;
+  try {
+    if (editingSource) {
+      if (!b.name) return toast("Informe um nome");
+      await api("/api/sources/" + editingSource.id, { method: "PATCH", body: JSON.stringify(b) });
+      toast("Fonte atualizada");
+    } else {
+      b.url = $("sf-url").value.trim();
+      if (!b.url) return toast("Informe o endereço do site ou do feed");
+      btn.textContent = "Procurando o feed…";
+      const r = await api("/api/sources", { method: "POST", body: JSON.stringify(b) });
+      const n = r.result?.inserted || 0;
+      toast("“" + r.source.name + "” cadastrada" + (r.result?.error ? " · erro na coleta: " + r.result.error : " · " + n + " artigo" + (n === 1 ? "" : "s")));
+    }
+    closeSourceForm(); await loadMeta(); reload();
+  } catch (err) { toast(err.message); }
+  finally { btn.disabled = false; btn.textContent = editingSource ? "Salvar" : "Cadastrar"; }
+}
+async function toggleSource(s) {
+  try {
+    await api("/api/sources/" + s.id, { method: "PATCH", body: JSON.stringify({ enabled: !s.enabled }) });
+    toast(s.enabled ? "“" + s.name + "” desativada: não entra mais na coleta" : "“" + s.name + "” ativada");
+    await loadMeta();
+  } catch (e) { toast(e.message); }
+}
+async function removeSource(s) {
+  if (!confirm("Remover a fonte “" + s.name + "”? Os artigos dela vão para a lixeira, menos os favoritos e os comentados.")) return;
+  try {
+    const r = await api("/api/sources/" + s.id, { method: "DELETE" });
+    toast("Fonte removida · " + r.trashed + " artigo" + (r.trashed === 1 ? "" : "s") + " na lixeira");
+    if (state.source === s.id) state.source = "";
+    await loadMeta(); reload();
+  } catch (e) { toast(e.message); }
 }
 
 function tagChip(article, t) {
@@ -263,7 +365,7 @@ function render(a) {
     } catch (err) { toast(err.message); }
   });
   const card = el("article", { class: "card" + (a.read_at ? " read" : "") },
-    el("div", { class: "meta" }, el("span", { class: "dot " + (s?.category || "") }), s?.name || a.source_id,
+    el("div", { class: "meta" }, dot(s?.category), s?.name || a.source_id,
       el("time", { datetime: a.published_at || a.fetched_at, title: new Date(a.published_at || a.fetched_at).toLocaleString("pt-BR") },
         when(a.published_at || a.fetched_at) + (a.published_at ? "" : " (visto)"))),
     el("a", { class: "title", href: a.url, target: "_blank", rel: "noopener", onclick: () => setRead(true), onauxclick: () => setRead(true) }, a.title),
@@ -298,7 +400,10 @@ async function load(append) {
 function reload() { syncControls(); load(false); }
 
 document.querySelectorAll("[data-status]").forEach((b) => b.onclick = () => { state.status = b.dataset.status; reload(); });
-document.querySelectorAll("[data-category]").forEach((b) => b.onclick = () => { state.category = b.dataset.category; reload(); });
+$("addsrc").onclick = () => openSourceForm(null);
+$("sf-cancel").onclick = closeSourceForm;
+$("sf-cat").onchange = (e) => { $("sf-newcat-l").hidden = e.target.value !== "__new"; if (e.target.value === "__new") $("sf-newcat").focus(); };
+$("srcform").onsubmit = saveSource;
 $("source").onchange = (e) => { state.source = e.target.value; reload(); };
 $("tag").onchange = (e) => { state.tag = e.target.value; reload(); };
 let qTimer; $("q").oninput = (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value.trim(); reload(); }, 350); };

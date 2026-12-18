@@ -26,7 +26,7 @@ const used = SOURCES.filter((s) => ["hackaday", "zephyr", "anthropic-news", "dee
 const call = async (method: string, path: string, body?: unknown) => {
   const url = new URL("https://radar.test" + path);
   const req = new Request(url, { method, body: body ? JSON.stringify(body) : undefined, headers: { origin: "https://radar.test" } });
-  const res = await handleApi(req, { DB: db }, url);
+  const res = await handleApi(req, { DB: db }, url, fakeFetch);
   return { status: res.status, data: (await res.json()) as any };
 };
 
@@ -192,6 +192,67 @@ describe("API", () => {
     const url = new URL("https://radar.test/api/mark-read");
     const res = await handleApi(new Request(url, { method: "POST", headers: { origin: "https://evil.test" } }), { DB: db }, url);
     expect(res.status).toBe(403);
+  });
+});
+
+describe("cadastro de fontes", () => {
+  const day = (d: number) => new Date(Date.now() - d * 86_400_000).toUTCString();
+  pages["https://blog.exemplo.com/"] = `<html><head><title>Blog</title>
+    <link rel="alternate" type="application/rss+xml" title="Feed" href="/feed.xml">
+    <link rel="alternate" type="application/rss+xml" title="Comentários" href="/comments/feed.xml"></head><body>oi</body></html>`;
+  pages["https://blog.exemplo.com/feed.xml"] = `<?xml version="1.0"?><rss version="2.0"><channel><title>Blog &amp; Exemplo</title>
+    <item><title>Novo ataque a firmware</title><link>https://blog.exemplo.com/a1</link><pubDate>${day(1)}</pubDate></item>
+    <item><title>Outro post</title><link>https://blog.exemplo.com/a2</link><pubDate>${day(2)}</pubDate></item>
+    <item><title>Post antigo</title><link>https://blog.exemplo.com/a3</link><pubDate>${day(40)}</pubDate></item>
+  </channel></rss>`;
+  pages["https://sem-feed.exemplo.com/"] = "<html><head><title>Sem feed</title></head></html>";
+
+  it("acha o feed pela página, cria a categoria nova e já coleta", async () => {
+    const r = await call("POST", "/api/sources", { url: "blog.exemplo.com", newCategory: "Segurança" });
+    expect(r.status).toBe(201);
+    expect(r.data.source).toMatchObject({ id: "blog-exemplo", name: "Blog & Exemplo", category: "seguranca", url: "https://blog.exemplo.com/feed.xml", custom: true });
+    expect(r.data.result).toMatchObject({ inserted: 3 });
+
+    const meta = (await call("GET", "/api/meta")).data;
+    expect(meta.categories).toContainEqual({ id: "seguranca", name: "Segurança" });
+    expect(meta.sources.find((s: any) => s.id === "blog-exemplo")).toMatchObject({ custom: true, enabled: true, unread: 2 });
+
+    const list = await call("GET", "/api/articles?category=seguranca");
+    expect(list.data.items).toHaveLength(2);
+    expect(list.data.items[0].tags.map((t: any) => t.tag)).toContain("seguranca");
+  });
+
+  it("recusa feed repetido, página sem feed e categoria inexistente", async () => {
+    const dup = await call("POST", "/api/sources", { url: "https://blog.exemplo.com/feed.xml", category: "ia" });
+    expect(dup.status).toBe(400);
+    expect(dup.data.error).toMatch(/já está cadastrado/);
+    const none = await call("POST", "/api/sources", { url: "https://sem-feed.exemplo.com/", category: "ia" });
+    expect(none.data.error).toMatch(/não encontrei um feed/);
+    expect((await call("POST", "/api/sources", { url: "https://x.exemplo.com/", category: "nada" })).data.error).toMatch(/categoria/);
+    expect((await call("POST", "/api/sources", { url: "javascript:alert(1)", category: "ia" })).status).toBe(400);
+  });
+
+  it("edita a cadastrada; a fixa só pode ser desativada, e desativada não entra na coleta", async () => {
+    expect((await call("PATCH", "/api/sources/blog-exemplo", { name: "Exemplo", category: "embarcados" })).status).toBe(200);
+    expect((await call("GET", "/api/meta")).data.sources.find((s: any) => s.id === "blog-exemplo")).toMatchObject({ name: "Exemplo", category: "embarcados" });
+    expect((await call("PATCH", "/api/sources/hackaday", { name: "x" })).status).toBe(400);
+    expect((await call("DELETE", "/api/sources/hackaday")).status).toBe(400);
+
+    expect((await call("PATCH", "/api/sources/hackaday", { enabled: false })).status).toBe(200);
+    const ids = (await runIngest(db, fakeFetch)).map((r) => r.source);
+    expect(ids).not.toContain("hackaday");
+    expect(ids).toContain("blog-exemplo");
+    await call("PATCH", "/api/sources/hackaday", { enabled: true });
+    expect((await runIngest(db, fakeFetch)).map((r) => r.source)).toContain("hackaday");
+  });
+
+  it("remover manda os artigos para a lixeira, menos os favoritos", async () => {
+    const { data } = await call("GET", "/api/articles?status=all&source=blog-exemplo");
+    await call("PATCH", `/api/articles/${data.items[0].id}`, { starred: true });
+    const r = await call("DELETE", "/api/sources/blog-exemplo");
+    expect(r.data.trashed).toBe(data.items.length - 1);
+    expect((await call("GET", "/api/articles?status=all&source=blog-exemplo")).data.items.map((i: any) => i.id)).toEqual([data.items[0].id]);
+    expect((await call("GET", "/api/meta")).data.sources.some((s: any) => s.id === "blog-exemplo")).toBe(false);
   });
 });
 

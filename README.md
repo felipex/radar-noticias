@@ -21,7 +21,16 @@ Agregador pessoal de notícias que roda no Cloudflare (plano gratuito):
 
 ¹ Sem RSS oficial: o Worker lê a página de listagem e, para cada artigo novo, busca título, resumo e data nas meta tags do próprio artigo. Se o site mudar de layout, a fonte aparece com erro em **Fontes e última coleta**, no fim da página.
 
-Para adicionar ou remover fontes, edite `src/sources.ts`. As regras de tags automáticas ficam no mesmo arquivo (`TAG_RULES`).
+### Cadastrar, editar e desativar fontes pela página
+
+Em **Fontes e última coleta**, no fim da página:
+
+- **+ Cadastrar fonte**: cole o endereço do site ou do feed. Só entram sites com **RSS ou Atom**. Se você colar o endereço do site, o Worker procura o feed anunciado na página (`<link rel="alternate">`). O nome é opcional: sem ele, a fonte usa o título do feed. A categoria pode ser uma das existentes ou uma **nova** (vira também uma aba de assunto e uma tag automática). Os artigos da fonte nova são buscados na hora.
+- **Editar** e **Remover**: só para as fontes cadastradas pela página. Ao remover uma fonte, os artigos dela vão para a lixeira, menos os favoritos e os comentados.
+- **Desativar / Ativar**: vale para qualquer fonte, inclusive as fixas. Uma fonte desativada não entra na coleta, mas os artigos dela continuam na lista.
+- Limite de 22 fontes ativas, por causa dos limites do plano gratuito em cada coleta (50 requisições externas e 50 consultas ao D1).
+
+Fontes sem feed (lidas pela página HTML, como as marcadas com ¹) só podem ser adicionadas no código, em `src/sources.ts`. As regras de tags automáticas ficam no mesmo arquivo (`TAG_RULES`).
 
 ### Comportamento da coleta
 
@@ -77,7 +86,8 @@ Para disparar a coleta agendada localmente: `curl "http://localhost:8787/__sched
 
 ```
 src/
-  sources.ts   fontes e regras de tags
+  sources.ts   fontes fixas, categorias fixas e regras de tags
+  catalog.ts   fontes cadastradas pela página, categorias novas, ativar/desativar
   parse.ts     RSS/Atom, listas de links, meta tags
   ingest.ts    coleta e gravação no D1
   api.ts       rotas /api/*
@@ -93,10 +103,13 @@ test/          testes (vitest)
 | Método | Rota | O que faz |
 |---|---|---|
 | GET | `/api/articles?status=unread\|read\|starred\|all\|trash&category=&source=&tag=&q=&cursor=&limit=` | lista artigos |
-| GET | `/api/meta` | fontes (com status da coleta), tags e totais |
+| GET | `/api/meta` | fontes (com status da coleta, `custom` e `enabled`), categorias, tags e totais |
 | PATCH | `/api/articles/:id` `{read?, starred?, note?, trashed?}` | marca lido/favorito, grava o comentário (vazio apaga), manda para a lixeira ou restaura |
 | POST | `/api/articles/:id/tags` `{tag}` | adiciona tag |
 | DELETE | `/api/articles/:id/tags/:tag` | remove tag |
 | POST | `/api/mark-read` `{category?, source?, tag?, q?}` | marca como lidos os não lidos do filtro |
 | POST | `/api/refresh` | apaga o que está há mais de 14 dias na lixeira e roda a coleta |
 | POST | `/api/trash/empty` | apaga de vez tudo que está na lixeira |
+| POST | `/api/sources` `{url, name?, category? \| newCategory?}` | cadastra uma fonte RSS/Atom (acha o feed pela página) e já coleta |
+| PATCH | `/api/sources/:id` `{enabled?, name?, category? \| newCategory?}` | ativa/desativa qualquer fonte; nome e categoria só das cadastradas |
+| DELETE | `/api/sources/:id` | remove uma fonte cadastrada; os artigos vão para a lixeira (menos favoritos e comentados) |

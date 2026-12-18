@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { dateFromUrl, parseArticleMeta, parseFeed, parseLinkList } from "../src/parse";
+import { dateFromUrl, findFeedLinks, looksLikeFeed, parseArticleMeta, parseFeed, parseFeedTitle, parseLinkList } from "../src/parse";
+import { slugify } from "../src/catalog";
 import { SOURCES } from "../src/sources";
 import { autoTags } from "../src/ingest";
 import { ANTHROPIC_ARTICLE, ANTHROPIC_LIST, ATOM, DEEPSEEK_LIST, RSS } from "./fixtures";
@@ -62,5 +63,21 @@ describe("autoTags", () => {
     expect(autoTags(src("openai"), "Introducing a new coding agent", "")).toEqual(
       expect.arrayContaining(["ia", "openai", "agentes", "código"]),
     );
+  });
+});
+
+describe("descoberta de feed", () => {
+  it("reconhece feed, lê o título do canal e acha os links da página", () => {
+    expect(looksLikeFeed(RSS)).toBe(true);
+    expect(looksLikeFeed(ATOM)).toBe(true);
+    expect(looksLikeFeed("<!doctype html><html><head></head></html>")).toBe(false);
+    expect(parseFeedTitle(RSS)).toBe("CNX Software");
+    const html = `<link rel="stylesheet" href="/a.css"><link type="application/atom+xml" rel="alternate" href="atom.xml">
+      <link rel='alternate' type='application/rss+xml' href='https://x.com/rss'>`;
+    expect(findFeedLinks(html, "https://x.com/blog/")).toEqual(["https://x.com/blog/atom.xml", "https://x.com/rss"]);
+  });
+  it("slugify tira acentos e símbolos", () => {
+    expect(slugify("Segurança da Informação!")).toBe("seguranca-da-informacao");
+    expect(slugify("  ")).toBe("");
   });
 });
