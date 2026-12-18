@@ -72,6 +72,11 @@ export const PAGE = /* html */ `<!doctype html>
   .src a { color: var(--ink); }
   .src .err { flex-basis: 100%; padding-left: 16px; }
   .src .err { color: var(--danger); font-size: 12.5px; }
+  .note { margin: 8px 0 0; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 6px; font-size: 14.5px; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; }
+  .note-edit { margin-top: 8px; display: grid; gap: 6px; }
+  .note-input { width: 100%; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 15px; color: inherit; resize: vertical; }
+  .note-btns { display: flex; gap: 6px; align-items: center; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .toast { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%);
     background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
@@ -100,7 +105,7 @@ export const PAGE = /* html */ `<!doctype html>
     <div class="filters">
       <select id="source" aria-label="Fonte"><option value="">Todas as fontes</option></select>
       <select id="tag" aria-label="Tag"><option value="">Todas as tags</option></select>
-      <input id="q" type="search" placeholder="Buscar no título ou resumo" enterkeyhint="search">
+      <input id="q" type="search" placeholder="Buscar no título, resumo ou comentário" enterkeyhint="search">
     </div>
   </header>
 
@@ -136,6 +141,7 @@ function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k.startsWith("aria-")) e.setAttribute(k, String(v));
     else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? "" : v);
   }
   for (const k of kids.flat()) if (k != null) e.append(k);
@@ -201,6 +207,28 @@ function tagChip(article, t) {
     } }, "×"));
 }
 
+const editingNotes = new Set();
+function noteView(a) {
+  if (editingNotes.has(a.id)) {
+    const ta = el("textarea", { class: "note-input", rows: "3", maxlength: "2000", placeholder: "Seu comentário…", "aria-label": "Comentário" });
+    ta.value = a.note || "";
+    const close = () => { editingNotes.delete(a.id); render(a); };
+    const save = async () => {
+      const note = ta.value.trim();
+      try { await api("/api/articles/" + a.id, { method: "PATCH", body: JSON.stringify({ note }) }); a.note = note || null; close(); }
+      catch (e) { toast(e.message); }
+    };
+    ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) save(); if (e.key === "Escape") close(); });
+    setTimeout(() => ta.focus(), 0);
+    return el("div", { class: "note-edit" }, ta, el("div", { class: "note-btns" },
+      a.note ? el("button", { class: "btn", onclick: () => { ta.value = ""; save(); } }, "Apagar") : null,
+      el("span", { class: "spacer" }),
+      el("button", { class: "btn", onclick: close }, "Cancelar"),
+      el("button", { class: "btn primary", onclick: save }, "Salvar")));
+  }
+  return a.note ? el("p", { class: "note", title: "Editar comentário", onclick: () => { editingNotes.add(a.id); render(a); } }, a.note) : null;
+}
+
 const cards = new Map();
 function render(a) {
   const s = sourceInfo(a.source_id);
@@ -224,8 +252,10 @@ function render(a) {
         when(a.published_at || a.fetched_at) + (a.published_at ? "" : " (visto)"))),
     el("a", { class: "title", href: a.url, target: "_blank", rel: "noopener", onclick: () => setRead(true), onauxclick: () => setRead(true) }, a.title),
     a.summary ? el("p", { class: "summary" }, a.summary) : null,
+    noteView(a),
     el("div", { class: "row" }, ...a.tags.filter((t) => !(t.auto && t.tag === s?.category)).map((t) => tagChip(a, t)), input,
       el("span", { class: "actions" },
+        el("button", { class: "icon", "aria-pressed": !!a.note, title: a.note ? "Editar comentário" : "Comentar", onclick: () => { editingNotes.has(a.id) ? editingNotes.delete(a.id) : editingNotes.add(a.id); render(a); } }, "💬"),
         el("button", { class: "icon", "aria-pressed": !!a.starred, title: "Favorito", onclick: async () => {
           a.starred = a.starred ? 0 : 1; render(a);
           await api("/api/articles/" + a.id, { method: "PATCH", body: JSON.stringify({ starred: !!a.starred }) });

@@ -1,7 +1,7 @@
 // Testa coleta + API contra um D1 local real (miniflare), com a internet simulada.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getPlatformProxy } from "wrangler";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { runIngest, type FetchFn } from "../src/ingest";
 import { handleApi } from "../src/api";
 import { SOURCES } from "../src/sources";
@@ -34,8 +34,10 @@ beforeAll(async () => {
   rmSync(PERSIST, { recursive: true, force: true });
   proxy = await getPlatformProxy({ persist: { path: PERSIST } });
   db = proxy.env.DB;
-  const sql = readFileSync("migrations/0001_init.sql", "utf8");
-  for (const stmt of sql.split(";").map((s) => s.trim()).filter(Boolean)) await db.prepare(stmt).run();
+  for (const file of readdirSync("migrations").sort()) {
+    const sql = readFileSync(`migrations/${file}`, "utf8").replace(/^--.*$/gm, "");
+    for (const stmt of sql.split(";").map((s) => s.trim()).filter(Boolean)) await db.prepare(stmt).run();
+  }
 });
 afterAll(async () => proxy?.dispose());
 
@@ -123,6 +125,20 @@ describe("API", () => {
     expect(tags).toContain("ler-depois");
     expect(tags).not.toContain("rtos");
     expect(fav.data.items[0].read_at).not.toBeNull();
+  });
+
+  it("salva, busca e apaga comentário", async () => {
+    const { data } = await call("GET", "/api/articles?status=all&source=nordic");
+    const id = data.items[0].id;
+    expect(data.items[0].note).toBeNull();
+    await call("PATCH", `/api/articles/${id}`, { note: "  Testar no nRF54L15 da bancada \n segunda linha " });
+    const found = await call("GET", "/api/articles?status=all&q=bancada");
+    expect(found.data.items.map((i: any) => i.id)).toEqual([id]);
+    expect(found.data.items[0].note).toBe("Testar no nRF54L15 da bancada \n segunda linha");
+    await call("PATCH", `/api/articles/${id}`, { note: "x".repeat(5000) });
+    expect((await call("GET", "/api/articles?status=all&source=nordic")).data.items[0].note).toHaveLength(2000);
+    await call("PATCH", `/api/articles/${id}`, { note: "   " });
+    expect((await call("GET", "/api/articles?status=all&source=nordic")).data.items[0].note).toBeNull();
   });
 
   it("marca todos os filtrados como lidos e informa os totais", async () => {

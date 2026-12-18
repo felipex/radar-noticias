@@ -55,8 +55,8 @@ function whereClause(f: Filters): { sql: string; args: unknown[] } {
     args.push(f.tag);
   }
   if (f.q) {
-    parts.push("(a.title LIKE ? OR a.summary LIKE ?)");
-    args.push(`%${f.q}%`, `%${f.q}%`);
+    parts.push("(a.title LIKE ? OR a.summary LIKE ? OR a.note LIKE ?)");
+    args.push(`%${f.q}%`, `%${f.q}%`, `%${f.q}%`);
   }
   return { sql: parts.length ? `WHERE ${parts.join(" AND ")}` : "", args };
 }
@@ -74,7 +74,7 @@ async function listArticles(env: Env, p: URLSearchParams) {
     args.push(key, key, Number(id));
   }
   const { results } = await env.DB.prepare(
-    `SELECT a.id, a.source_id, a.url, a.title, a.summary, a.published_at, a.fetched_at, a.read_at, a.starred,
+    `SELECT a.id, a.source_id, a.url, a.title, a.summary, a.published_at, a.fetched_at, a.read_at, a.starred, a.note,
             ${SORT} AS sort_key,
             (SELECT json_group_array(json_object('tag', t.tag, 'auto', t.auto)) FROM article_tags t WHERE t.article_id = a.id) AS tags
        FROM articles a ${sql}
@@ -157,7 +157,9 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       if (typeof b.read === "boolean")
         stmts.push(env.DB.prepare("UPDATE articles SET read_at = ? WHERE id = ?").bind(b.read ? new Date().toISOString() : null, id));
       if (typeof b.starred === "boolean") stmts.push(env.DB.prepare("UPDATE articles SET starred = ? WHERE id = ?").bind(b.starred ? 1 : 0, id));
-      if (!stmts.length) return json({ error: "envie read e/ou starred" }, 400);
+      if (typeof b.note === "string")
+        stmts.push(env.DB.prepare("UPDATE articles SET note = ? WHERE id = ?").bind(b.note.trim().slice(0, 2000) || null, id));
+      if (!stmts.length) return json({ error: "envie read, starred e/ou note" }, 400);
       await env.DB.batch(stmts);
       return json({ ok: true });
     }

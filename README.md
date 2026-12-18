@@ -4,7 +4,7 @@ Agregador pessoal de notícias que roda no Cloudflare (plano gratuito):
 
 - **Worker** busca as fontes quando você toca em **↻ Atualizar** (não há coleta automática; para ligar, configure um cron em `wrangler.jsonc`).
 - **D1** guarda os artigos, o que já foi lido, os favoritos e as tags.
-- **Página web** (no próprio Worker) para ler pelo celular ou computador: filtros por assunto, fonte, tag e busca; marcar como lido; favoritar; adicionar e remover tags.
+- **Página web** (no próprio Worker) para ler pelo celular ou computador: filtros por assunto, fonte, tag e busca; marcar como lido; favoritar; adicionar e remover tags; escrever um comentário (💬) em qualquer artigo.
 - **Cloudflare Access** deixa a página só para você (login com código enviado ao seu e-mail).
 
 ## Fontes
@@ -95,7 +95,7 @@ test/          testes (vitest)
 |---|---|---|
 | GET | `/api/articles?status=unread\|read\|starred\|all&category=&source=&tag=&q=&cursor=&limit=` | lista artigos |
 | GET | `/api/meta` | fontes (com status da coleta), tags e totais |
-| PATCH | `/api/articles/:id` `{read?, starred?}` | marca lido/favorito |
+| PATCH | `/api/articles/:id` `{read?, starred?, note?}` | marca lido/favorito, grava o comentário (vazio apaga) |
 | POST | `/api/articles/:id/tags` `{tag}` | adiciona tag |
 | DELETE | `/api/articles/:id/tags/:tag` | remove tag |
 | POST | `/api/mark-read` `{category?, source?, tag?, q?}` | marca como lidos os não lidos do filtro |
