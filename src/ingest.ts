@@ -38,11 +38,13 @@ async function get(fetchFn: FetchFn, url: string): Promise<string> {
 
 async function existingUrls(db: D1Database, urls: string[]): Promise<Set<string>> {
   const found = new Set<string>();
-  for (let i = 0; i < urls.length; i += 90) {
-    const chunk = urls.slice(i, i + 90);
+  // Inclui os endereços apagados, para que um artigo removido não volte. (D1 aceita até 100 parâmetros.)
+  for (let i = 0; i < urls.length; i += 45) {
+    const chunk = urls.slice(i, i + 45);
+    const marks = chunk.map(() => "?").join(",");
     const { results } = await db
-      .prepare(`SELECT url FROM articles WHERE url IN (${chunk.map(() => "?").join(",")})`)
-      .bind(...chunk)
+      .prepare(`SELECT url FROM articles WHERE url IN (${marks}) UNION SELECT url FROM deleted_urls WHERE url IN (${marks})`)
+      .bind(...chunk, ...chunk)
       .all<{ url: string }>();
     for (const r of results) found.add(r.url);
   }
@@ -125,6 +127,24 @@ export async function ingestSource(
   }
   await flush();
   return { source: source.id, found: items.length, inserted };
+}
+
+/** Dias que um artigo fica na lixeira antes de ser apagado. */
+export const TRASH_DAYS = 14;
+
+/**
+ * Apaga de vez os artigos que estão na lixeira há mais de `days` dias (0 = todos).
+ * Guarda só o endereço em deleted_urls, para o artigo não ser importado de novo.
+ */
+export async function purgeTrash(db: D1Database, days = TRASH_DAYS, now = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString();
+  const where = "trashed_at IS NOT NULL AND trashed_at <= ?";
+  const results = await db.batch([
+    db.prepare(`INSERT OR IGNORE INTO deleted_urls (url, deleted_at) SELECT url, ? FROM articles WHERE ${where}`).bind(now.toISOString(), cutoff),
+    db.prepare(`DELETE FROM article_tags WHERE article_id IN (SELECT id FROM articles WHERE ${where})`).bind(cutoff),
+    db.prepare(`DELETE FROM articles WHERE ${where}`).bind(cutoff),
+  ]);
+  return results[2].meta.changes ?? 0;
 }
 
 export async function runIngest(db: D1Database, fetchFn: FetchFn = fetch, sources: Source[] = SOURCES): Promise<SourceResult[]> {

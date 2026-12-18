@@ -1,5 +1,5 @@
 import { SOURCES } from "./sources";
-import { runIngest } from "./ingest";
+import { purgeTrash, runIngest } from "./ingest";
 
 export interface Env {
   DB: D1Database;
@@ -38,6 +38,7 @@ function readFilters(p: URLSearchParams): Filters {
 function whereClause(f: Filters): { sql: string; args: unknown[] } {
   const parts: string[] = [];
   const args: unknown[] = [];
+  parts.push(f.status === "trash" ? "a.trashed_at IS NOT NULL" : "a.trashed_at IS NULL");
   if (f.status === "unread") parts.push("a.read_at IS NULL");
   else if (f.status === "read") parts.push("a.read_at IS NOT NULL");
   else if (f.status === "starred") parts.push("a.starred = 1");
@@ -74,7 +75,7 @@ async function listArticles(env: Env, p: URLSearchParams) {
     args.push(key, key, Number(id));
   }
   const { results } = await env.DB.prepare(
-    `SELECT a.id, a.source_id, a.url, a.title, a.summary, a.published_at, a.fetched_at, a.read_at, a.starred, a.note,
+    `SELECT a.id, a.source_id, a.url, a.title, a.summary, a.published_at, a.fetched_at, a.read_at, a.starred, a.note, a.trashed_at,
             ${SORT} AS sort_key,
             (SELECT json_group_array(json_object('tag', t.tag, 'auto', t.auto)) FROM article_tags t WHERE t.article_id = a.id) AS tags
        FROM articles a ${sql}
@@ -94,14 +95,14 @@ async function listArticles(env: Env, p: URLSearchParams) {
 
 async function meta(env: Env) {
   const [unreadBySource, status, tags, totals] = await Promise.all([
-    env.DB.prepare("SELECT source_id, COUNT(*) AS n FROM articles WHERE read_at IS NULL GROUP BY source_id").all<{ source_id: string; n: number }>(),
+    env.DB.prepare("SELECT source_id, COUNT(*) AS n FROM articles WHERE read_at IS NULL AND trashed_at IS NULL GROUP BY source_id").all<{ source_id: string; n: number }>(),
     env.DB.prepare("SELECT * FROM source_status").all<Record<string, unknown>>(),
     env.DB.prepare(
       `SELECT t.tag, COUNT(*) AS total, SUM(a.read_at IS NULL) AS unread
-         FROM article_tags t JOIN articles a ON a.id = t.article_id
+         FROM article_tags t JOIN articles a ON a.id = t.article_id AND a.trashed_at IS NULL
         GROUP BY t.tag ORDER BY unread DESC, total DESC`,
     ).all<{ tag: string; total: number; unread: number }>(),
-    env.DB.prepare("SELECT COUNT(*) AS total, SUM(read_at IS NULL) AS unread, SUM(starred) AS starred FROM articles").first(),
+    env.DB.prepare("SELECT COUNT(*) AS total, SUM(read_at IS NULL AND trashed_at IS NULL) AS unread, SUM(starred) AS starred, SUM(trashed_at IS NOT NULL) AS trashed FROM articles").first(),
   ]);
   const unread = new Map(unreadBySource.results.map((r) => [r.source_id, r.n]));
   const st = new Map(status.results.map((r) => [r.source_id as string, r]));
@@ -133,7 +134,11 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
   if (method === "GET" && path === "/api/articles") return json(await listArticles(env, url.searchParams));
   if (method === "GET" && path === "/api/meta") return json(await meta(env));
 
-  if (method === "POST" && path === "/api/refresh") return json({ results: await runIngest(env.DB) });
+  if (method === "POST" && path === "/api/refresh") {
+    const purged = await purgeTrash(env.DB);
+    return json({ results: await runIngest(env.DB), purged });
+  }
+  if (method === "POST" && path === "/api/trash/empty") return json({ purged: await purgeTrash(env.DB, 0) });
 
   if (method === "POST" && path === "/api/mark-read") {
     const b = await body(req);
@@ -159,7 +164,9 @@ export async function handleApi(req: Request, env: Env, url: URL): Promise<Respo
       if (typeof b.starred === "boolean") stmts.push(env.DB.prepare("UPDATE articles SET starred = ? WHERE id = ?").bind(b.starred ? 1 : 0, id));
       if (typeof b.note === "string")
         stmts.push(env.DB.prepare("UPDATE articles SET note = ? WHERE id = ?").bind(b.note.trim().slice(0, 2000) || null, id));
-      if (!stmts.length) return json({ error: "envie read, starred e/ou note" }, 400);
+      if (typeof b.trashed === "boolean")
+        stmts.push(env.DB.prepare("UPDATE articles SET trashed_at = ? WHERE id = ?").bind(b.trashed ? new Date().toISOString() : null, id));
+      if (!stmts.length) return json({ error: "envie read, starred, note e/ou trashed" }, 400);
       await env.DB.batch(stmts);
       return json({ ok: true });
     }

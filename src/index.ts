@@ -1,6 +1,6 @@
 import { checkAccess, type AccessEnv } from "./access";
 import { handleApi, type Env as ApiEnv } from "./api";
-import { runIngest } from "./ingest";
+import { purgeTrash, runIngest } from "./ingest";
 import { PAGE } from "./ui";
 
 type Env = ApiEnv & AccessEnv;
@@ -30,7 +30,7 @@ export default {
 
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(
-      runIngest(env.DB).then((results) => {
+      purgeTrash(env.DB).then(() => runIngest(env.DB)).then((results) => {
         for (const r of results) console.log(r.error ? `✗ ${r.source}: ${r.error}` : `✓ ${r.source}: ${r.inserted} novos de ${r.found}`);
       }),
     );

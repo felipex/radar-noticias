@@ -4,7 +4,7 @@ Agregador pessoal de notícias que roda no Cloudflare (plano gratuito):
 
 - **Worker** busca as fontes quando você toca em **↻ Atualizar** (não há coleta automática; para ligar, configure um cron em `wrangler.jsonc`).
 - **D1** guarda os artigos, o que já foi lido, os favoritos e as tags.
-- **Página web** (no próprio Worker) para ler pelo celular ou computador: filtros por assunto, fonte, tag e busca; marcar como lido; favoritar; adicionar e remover tags; escrever um comentário (💬) em qualquer artigo.
+- **Página web** (no próprio Worker) para ler pelo celular ou computador: filtros por assunto, fonte, tag e busca; marcar como lido; favoritar; adicionar e remover tags; escrever um comentário (💬) em qualquer artigo; mandar para a lixeira (🗑).
 - **Cloudflare Access** deixa a página só para você (login com código enviado ao seu e-mail).
 
 ## Fontes
@@ -28,6 +28,7 @@ Para adicionar ou remover fontes, edite `src/sources.ts`. As regras de tags auto
 ### Comportamento da coleta
 
 - Artigos publicados há mais de 14 dias já entram como lidos, para você não começar com centenas de pendências. Cada fonte grava no máximo 60 artigos novos por coleta; o restante entra nas seguintes.
+- **Lixeira:** artigos mandados para a lixeira somem das listas e ficam na aba **Lixeira**, de onde podem ser restaurados (↩). Os que estão lá há mais de 14 dias são apagados de vez a cada **Atualizar**; **Esvaziar agora** apaga todos na hora. Do artigo apagado fica só o endereço (tabela `deleted_urls`), para ele não voltar na próxima atualização.
 - Tags automáticas são aplicadas só quando o artigo entra. Se você remover uma, ela não volta.
 
 ## Publicar
@@ -93,10 +94,11 @@ test/          testes (vitest)
 
 | Método | Rota | O que faz |
 |---|---|---|
-| GET | `/api/articles?status=unread\|read\|starred\|all&category=&source=&tag=&q=&cursor=&limit=` | lista artigos |
+| GET | `/api/articles?status=unread\|read\|starred\|all\|trash&category=&source=&tag=&q=&cursor=&limit=` | lista artigos |
 | GET | `/api/meta` | fontes (com status da coleta), tags e totais |
-| PATCH | `/api/articles/:id` `{read?, starred?, note?}` | marca lido/favorito, grava o comentário (vazio apaga) |
+| PATCH | `/api/articles/:id` `{read?, starred?, note?, trashed?}` | marca lido/favorito, grava o comentário (vazio apaga), manda para a lixeira ou restaura |
 | POST | `/api/articles/:id/tags` `{tag}` | adiciona tag |
 | DELETE | `/api/articles/:id/tags/:tag` | remove tag |
 | POST | `/api/mark-read` `{category?, source?, tag?, q?}` | marca como lidos os não lidos do filtro |
-| POST | `/api/refresh` | roda a coleta agora |
+| POST | `/api/refresh` | apaga o que está há mais de 14 dias na lixeira e roda a coleta |
+| POST | `/api/trash/empty` | apaga de vez tudo que está na lixeira |

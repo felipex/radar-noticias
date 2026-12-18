@@ -33,6 +33,7 @@ export const PAGE = /* html */ `<!doctype html>
   .spacer { flex: 1; }
   .btn { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 12px; cursor: pointer;
     min-height: 36px; display: inline-flex; align-items: center; gap: 6px; }
+  .btn { white-space: nowrap; }
   .btn:hover { border-color: var(--accent); }
   .btn[disabled] { opacity: .5; cursor: wait; }
   .tabs, .chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 2px; scrollbar-width: none; }
@@ -96,6 +97,7 @@ export const PAGE = /* html */ `<!doctype html>
       <button class="tab" data-status="starred">Favoritos</button>
       <button class="tab" data-status="read">Lidos</button>
       <button class="tab" data-status="all">Todos</button>
+      <button class="tab" data-status="trash">Lixeira</button>
     </div>
     <div class="chips" role="group" aria-label="Assunto">
       <button class="tab" data-category="">Tudo</button>
@@ -112,6 +114,10 @@ export const PAGE = /* html */ `<!doctype html>
   <div class="bar">
     <span id="status"></span><span class="spacer"></span>
     <button class="btn" id="markall">✓ Marcar estes como lidos</button>
+  </div>
+  <div class="bar" id="trashbar" hidden>
+    <span>Artigos na lixeira são apagados de vez depois de 14 dias.</span><span class="spacer"></span>
+    <button class="btn" id="emptytrash">Esvaziar agora</button>
   </div>
   <div class="list" id="list"></div>
   <button class="btn more" id="more" hidden>Carregar mais</button>
@@ -164,6 +170,7 @@ function syncControls() {
   document.querySelectorAll("[data-category]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.category === state.category));
   $("source").value = state.source; $("tag").value = state.tag; $("q").value = state.q;
   $("markall").hidden = state.status !== "unread";
+  $("trashbar").hidden = state.status !== "trash";
   const p = new URLSearchParams();
   for (const k of ["status", "category", "source", "tag", "q"]) if (state[k] && !(k === "status" && state[k] === "unread")) p.set(k, state[k]);
   history.replaceState(null, "", p.toString() ? "?" + p : location.pathname);
@@ -205,6 +212,15 @@ function tagChip(article, t) {
       await api("/api/articles/" + article.id + "/tags/" + encodeURIComponent(t.tag), { method: "DELETE" });
       article.tags = article.tags.filter((x) => x.tag !== t.tag); render(article);
     } }, "×"));
+}
+
+async function setTrash(a, trashed) {
+  try {
+    await api("/api/articles/" + a.id, { method: "PATCH", body: JSON.stringify({ trashed }) });
+    const card = cards.get(a.id); cards.delete(a.id); if (card) card.remove();
+    toast(trashed ? "Movido para a lixeira" : "Restaurado");
+    loadMeta();
+  } catch (e) { toast(e.message); }
 }
 
 const editingNotes = new Set();
@@ -255,6 +271,7 @@ function render(a) {
     noteView(a),
     el("div", { class: "row" }, ...a.tags.filter((t) => !(t.auto && t.tag === s?.category)).map((t) => tagChip(a, t)), input,
       el("span", { class: "actions" },
+        el("button", { class: "icon", title: a.trashed_at ? "Restaurar" : "Mover para a lixeira", "aria-label": a.trashed_at ? "Restaurar" : "Mover para a lixeira", onclick: () => setTrash(a, !a.trashed_at) }, a.trashed_at ? "↩" : "🗑"),
         el("button", { class: "icon", "aria-pressed": !!a.note, title: a.note ? "Editar comentário" : "Comentar", onclick: () => { editingNotes.has(a.id) ? editingNotes.delete(a.id) : editingNotes.add(a.id); render(a); } }, "💬"),
         el("button", { class: "icon", "aria-pressed": !!a.starred, title: "Favorito", onclick: async () => {
           a.starred = a.starred ? 0 : 1; render(a);
@@ -286,6 +303,13 @@ $("source").onchange = (e) => { state.source = e.target.value; reload(); };
 $("tag").onchange = (e) => { state.tag = e.target.value; reload(); };
 let qTimer; $("q").oninput = (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.q = e.target.value.trim(); reload(); }, 350); };
 $("more").onclick = () => load(true);
+$("emptytrash").onclick = async () => {
+  if (!confirm("Apagar de vez todos os artigos da lixeira? Isso não pode ser desfeito.")) return;
+  try {
+    const r = await api("/api/trash/empty", { method: "POST" });
+    toast(r.purged + " apagado" + (r.purged === 1 ? "" : "s")); await loadMeta(); reload();
+  } catch (e) { toast(e.message); }
+};
 $("markall").onclick = async () => {
   if (!confirm("Marcar como lidos todos os artigos não lidos com os filtros atuais?")) return;
   const r = await api("/api/mark-read", { method: "POST", body: JSON.stringify({ category: state.category, source: state.source, tag: state.tag, q: state.q }) });

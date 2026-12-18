@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getPlatformProxy } from "wrangler";
 import { readFileSync, readdirSync, rmSync } from "node:fs";
-import { runIngest, type FetchFn } from "../src/ingest";
+import { purgeTrash, runIngest, type FetchFn } from "../src/ingest";
 import { handleApi } from "../src/api";
 import { SOURCES } from "../src/sources";
 import worker from "../src/index";
@@ -139,6 +139,43 @@ describe("API", () => {
     expect((await call("GET", "/api/articles?status=all&source=nordic")).data.items[0].note).toHaveLength(2000);
     await call("PATCH", `/api/articles/${id}`, { note: "   " });
     expect((await call("GET", "/api/articles?status=all&source=nordic")).data.items[0].note).toBeNull();
+  });
+
+  it("lixeira: some das listas, aparece na aba, é apagada depois de 14 dias e não volta", async () => {
+    const { data } = await call("GET", "/api/articles?status=all&source=cnx");
+    const art = data.items.find((i: any) => !i.tags.some((t: any) => t.tag === "ler-depois"));
+    const id = art.id, url = art.url;
+    await call("PATCH", `/api/articles/${id}`, { trashed: true });
+    expect((await call("GET", "/api/articles?status=all&source=cnx")).data.items.some((i: any) => i.id === id)).toBe(false);
+    const trash = await call("GET", "/api/articles?status=trash");
+    expect(trash.data.items.map((i: any) => i.id)).toEqual([id]);
+    expect((await call("GET", "/api/meta")).data.totals.trashed).toBe(1);
+
+    // restaurar e mandar de novo
+    await call("PATCH", `/api/articles/${id}`, { trashed: false });
+    expect((await call("GET", "/api/articles?status=trash")).data.items).toHaveLength(0);
+    await call("PATCH", `/api/articles/${id}`, { trashed: true });
+
+    // com menos de 14 dias, a atualização não apaga
+    expect(await purgeTrash(db)).toBe(0);
+    // simula 15 dias na lixeira
+    await db.prepare("UPDATE articles SET trashed_at = ? WHERE id = ?").bind(new Date(Date.now() - 15 * 86_400_000).toISOString(), id).run();
+    expect(await purgeTrash(db)).toBe(1);
+    expect(await db.prepare("SELECT COUNT(*) n FROM article_tags WHERE article_id = ?").bind(id).first<any>()).toEqual({ n: 0 });
+    expect(await db.prepare("SELECT url FROM deleted_urls").all<any>()).toMatchObject({ results: [{ url }] });
+
+    // a próxima coleta não traz de volta
+    const [r] = await runIngest(db, fakeFetch, used.filter((s) => s.id === "cnx"));
+    expect(r.inserted).toBe(0);
+    expect(await db.prepare("SELECT COUNT(*) n FROM articles WHERE url = ?").bind(url).first<any>()).toEqual({ n: 0 });
+  });
+
+  it("esvaziar a lixeira apaga tudo que está nela", async () => {
+    const { data } = await call("GET", "/api/articles?status=all&source=deepseek");
+    for (const i of data.items) await call("PATCH", `/api/articles/${i.id}`, { trashed: true });
+    const r = await call("POST", "/api/trash/empty");
+    expect(r.data.purged).toBe(data.items.length);
+    expect((await call("GET", "/api/articles?status=trash")).data.items).toHaveLength(0);
   });
 
   it("marca todos os filtrados como lidos e informa os totais", async () => {
