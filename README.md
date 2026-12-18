@@ -1,0 +1,103 @@
+# Radar · IA e Embarcados
+
+Agregador pessoal de notícias que roda no Cloudflare (plano gratuito):
+
+- **Worker com Cron Trigger** busca as fontes a cada 2 horas.
+- **D1** guarda os artigos, o que já foi lido, os favoritos e as tags.
+- **Página web** (no próprio Worker) para ler pelo celular ou computador: filtros por assunto, fonte, tag e busca; marcar como lido; favoritar; adicionar e remover tags.
+- **Cloudflare Access** deixa a página só para você (login com código enviado ao seu e-mail).
+
+## Fontes
+
+| IA | Embarcados |
+|---|---|
+| Anthropic News e Engineering¹ | Hackaday |
+| OpenAI News | CNX Software |
+| Google AI Blog | Interrupt (Memfault/Nordic) |
+| Google DeepMind | Espressif Developer |
+| DeepSeek (notas de lançamento)¹ | Nordic DevZone |
+| Kimi / Moonshot AI¹ | Zephyr Project |
+| | Raspberry Pi |
+| | Embedded.com |
+| | Embarcados (embarcados.com.br) |
+
+¹ Sem RSS oficial: o Worker lê a página de listagem e, para cada artigo novo, busca título, resumo e data nas meta tags do próprio artigo. Se o site mudar de layout, a fonte aparece com erro em **Fontes e última coleta**, no fim da página.
+
+Para adicionar ou remover fontes, edite `src/sources.ts`. As regras de tags automáticas ficam no mesmo arquivo (`TAG_RULES`).
+
+### Comportamento da coleta
+
+- Na **primeira** coleta de cada fonte, artigos com mais de 14 dias já entram como lidos, para você não começar com centenas de pendências.
+- Tags automáticas são aplicadas só quando o artigo entra. Se você remover uma, ela não volta.
+- O botão **↻ Atualizar** roda a coleta na hora.
+
+## Publicar
+
+### Pelo Claude (conector do Cloudflare)
+
+Com o conector do Cloudflare ligado, peça ao Claude para publicar este repositório. Ele cria o banco D1, aplica a migração, publica o Worker e configura o Access.
+
+### Pelo terminal
+
+```bash
+npm install
+npx wrangler login
+
+# 1. Banco de dados
+npx wrangler d1 create radar-noticias
+#    → copie o database_id para wrangler.jsonc
+npm run db:migrate
+
+# 2. Worker (com o cron)
+npm run deploy
+```
+
+### Proteger com Cloudflare Access (obrigatório)
+
+Sem esta etapa a página responde **503** de propósito: o Worker não abre sem login.
+
+1. No painel do Cloudflare, abra **Workers & Pages → radar-noticias → Access**, escolha **All traffic** e uma política que permita só o seu e-mail. (Em painéis mais antigos o botão fica em **Settings → Domains & Routes → workers.dev → Enable Cloudflare Access**.)
+2. Em **Zero Trust → Access → Applications**, confira que a aplicação criada só permite o seu e-mail.
+3. Copie a **Application Audience (AUD) Tag** e o domínio da sua equipe (`https://<equipe>.cloudflareaccess.com`).
+4. Preencha `ACCESS_AUD` e `ACCESS_TEAM_DOMAIN` em `wrangler.jsonc` e rode `npm run deploy` de novo.
+
+O Worker confere a assinatura do token do Access em toda requisição, então nem um acesso direto passa sem login.
+
+## Desenvolvimento
+
+```bash
+npm install
+npm run db:migrate:local
+npm run dev          # http://localhost:8787 (o .dev.vars libera o acesso sem login localmente)
+npm test             # parsers, coleta + API num D1 local, verificação do token do Access
+npm run typecheck
+```
+
+Para disparar a coleta agendada localmente: `curl "http://localhost:8787/__scheduled?cron=17+*/2+*+*+*"`.
+
+## Estrutura
+
+```
+src/
+  sources.ts   fontes e regras de tags
+  parse.ts     RSS/Atom, listas de links, meta tags
+  ingest.ts    coleta e gravação no D1
+  api.ts       rotas /api/*
+  access.ts    verificação do Cloudflare Access
+  ui.ts        página web
+  index.ts     fetch + scheduled
+migrations/    schema do D1
+test/          testes (vitest)
+```
+
+## API
+
+| Método | Rota | O que faz |
+|---|---|---|
+| GET | `/api/articles?status=unread\|read\|starred\|all&category=&source=&tag=&q=&cursor=&limit=` | lista artigos |
+| GET | `/api/meta` | fontes (com status da coleta), tags e totais |
+| PATCH | `/api/articles/:id` `{read?, starred?}` | marca lido/favorito |
+| POST | `/api/articles/:id/tags` `{tag}` | adiciona tag |
+| DELETE | `/api/articles/:id/tags/:tag` | remove tag |
+| POST | `/api/mark-read` `{category?, source?, tag?, q?}` | marca como lidos os não lidos do filtro |
+| POST | `/api/refresh` | roda a coleta agora |

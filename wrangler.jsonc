@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "radar-noticias",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+
+  // Coleta a cada 2 horas (horário UTC).
+  "triggers": { "crons": ["17 */2 * * *"] },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "radar-noticias",
+      // Troque pelo ID que aparece ao criar o banco (wrangler d1 create radar-noticias).
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Preencha depois de criar a aplicação no Cloudflare Access (veja o README).
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
+  }
+}
