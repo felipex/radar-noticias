@@ -85,6 +85,19 @@ describe("coleta", () => {
     await db.prepare("DELETE FROM articles WHERE source_id = 'big'").run();
   });
 
+  it("página sem feed: artigo sem data entra como não lido, mesmo na 1ª coleta e fora da ordem", async () => {
+    const links = Array.from({ length: 9 }, (_, i) => `<a href="/blog/post-${i}">Post ${i}</a>`).join("");
+    const f: FetchFn = async (url) =>
+      new Response(url === "https://semdata.test/blog" ? `<html><body>${links}</body></html>` : "<html><head><title>x</title></head></html>");
+    const src = { id: "semdata", name: "Sem data", category: "ia", kind: "html" as const, url: "https://semdata.test/blog", linkPattern: /\/blog\/post-\d+$/ };
+    const [r] = await runIngest(db, f, [src]);
+    expect(r.inserted).toBe(9);
+    const unread = await db.prepare("SELECT COUNT(*) n FROM articles WHERE source_id = 'semdata' AND read_at IS NULL").first<any>();
+    expect(unread.n).toBe(9);
+    await db.prepare("DELETE FROM article_tags WHERE article_id IN (SELECT id FROM articles WHERE source_id = 'semdata')").run();
+    await db.prepare("DELETE FROM articles WHERE source_id = 'semdata'").run();
+  });
+
   it("não duplica na segunda execução", async () => {
     const results = await runIngest(db, fakeFetch, used);
     expect(results.reduce((s, r) => s + r.inserted, 0)).toBe(0);

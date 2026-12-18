@@ -34,7 +34,7 @@ Fontes sem feed (lidas pela página HTML, como as marcadas com ¹) só podem ser
 
 ### Comportamento da coleta
 
-- Artigos publicados há mais de 14 dias já entram como lidos, para você não começar com centenas de pendências. Cada fonte grava no máximo 60 artigos novos por coleta; o restante entra nas seguintes.
+- Artigos publicados há mais de 14 dias já entram como lidos, para você não começar com centenas de pendências. Artigos sem data (comuns nas fontes sem feed) entram como não lidos. Cada fonte grava no máximo 60 artigos novos por coleta; o restante entra nas seguintes.
 - **Lixeira:** artigos mandados para a lixeira somem das listas e ficam na aba **Lixeira**, de onde podem ser restaurados (↩). Os que estão lá há mais de 14 dias são apagados de vez a cada **Atualizar**; **Esvaziar agora** apaga todos na hora. Do artigo apagado fica só o endereço (tabela `deleted_urls`), para ele não voltar na próxima atualização.
 - Tags automáticas são aplicadas só quando o artigo entra. Se você remover uma, ela não volta.
 
